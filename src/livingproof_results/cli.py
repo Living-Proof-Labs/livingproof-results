@@ -2,13 +2,13 @@
 """CLI entry point for livingproof-results."""
 
 import json
-import sys
 from pathlib import Path
 from typing import Any
 
 import click
 
 from livingproof_results import __version__, store
+from livingproof_results.run import RunVerificationError, schema_text, verify_run
 
 
 def _store_option(*, must_exist: bool = False) -> Any:
@@ -39,35 +39,21 @@ def _pagination_options(func: Any) -> Any:
     return func
 
 
-def _read_json_payload(file_path: str | None) -> dict[str, Any]:
-    if file_path is None:
-        if sys.stdin.isatty():
-            raise click.UsageError(
-                "No input provided. Pass --file PATH (or --file -) or pipe JSON on stdin."
-            )
-        raw = sys.stdin.read()
-    elif file_path == "-":
-        raw = sys.stdin.read()
-    else:
-        path = Path(file_path)
-        if not path.is_file():
-            raise click.ClickException(f"Input JSON file does not exist: {path}")
-        raw = path.read_text(encoding="utf-8")
+def _fail(exc: Exception) -> click.ClickException:
+    if isinstance(exc, RunVerificationError):
+        return click.ClickException(
+            "\n".join([str(exc.folder) + " failed verification:", *exc.problems])
+        )
+    return click.ClickException(str(exc))
 
-    try:
-        payload = json.loads(raw)
-    except json.JSONDecodeError as exc:
-        raise click.ClickException(f"Invalid JSON input: {exc}") from exc
 
-    if not isinstance(payload, dict):
-        raise click.ClickException("Run payload must be a JSON object.")
-    return payload
+_ERRORS = (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError)
 
 
 @click.group(name="results")
 @click.version_option(version=__version__, prog_name="livingproof-results")
 def results() -> None:
-    """Manage and inspect stored verification runs in a results folder."""
+    """Verify, store, load and list whole run folders described by run.json."""
 
 
 @results.command("init")
@@ -77,8 +63,8 @@ def init_command(store_dir: Path, as_json: bool) -> None:
     """Initialize a results folder with runs/ and index.json."""
     try:
         initialized = store.init_store(store_dir)
-    except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
-        raise click.ClickException(str(exc)) from exc
+    except _ERRORS as exc:
+        raise _fail(exc) from exc
     if as_json:
         click.echo(
             json.dumps(
@@ -90,154 +76,123 @@ def init_command(store_dir: Path, as_json: bool) -> None:
         click.echo(str(initialized))
 
 
+@results.command("schema")
+def schema_command() -> None:
+    """Print the shipped run.json JSON Schema."""
+    click.echo(schema_text(), nl=False)
+
+
+@results.command("verify")
+@click.argument("folder", type=click.Path(path_type=Path, file_okay=False))
+@click.option("--json", "as_json", is_flag=True, help="Output result as JSON.")
+def verify_command(folder: Path, as_json: bool) -> None:
+    """Verify a run folder: schema, safe relative paths and every SHA-256."""
+    try:
+        run = verify_run(folder)
+    except _ERRORS as exc:
+        raise _fail(exc) from exc
+    if as_json:
+        click.echo(json.dumps({"id": run.id, "folder": str(folder), "ok": True}, indent=2))
+    else:
+        click.echo(run.id)
+
+
 @results.command("list")
 @_store_option()
 @_pagination_options
 @click.option("--json", "as_json", is_flag=True, help="Output paginated JSON.")
 def list_command(store_dir: Path, limit: int, offset: int, as_json: bool) -> None:
-    """List saved run IDs in the results folder."""
+    """List stored runs from index.json (id, verdict, trial, started_at, manifest)."""
     try:
         page = store.list_runs_page(store_dir, limit=limit, offset=offset)
-    except (FileNotFoundError, ValueError, TypeError) as exc:
-        raise click.ClickException(str(exc)) from exc
+    except _ERRORS as exc:
+        raise _fail(exc) from exc
     if as_json:
         click.echo(json.dumps(page.to_dict(), indent=2))
     else:
-        for run_id in page.items:
-            click.echo(run_id)
+        for entry in page.items:
+            click.echo(entry["id"])
+
+
+@results.command("save")
+@click.argument("folder", type=click.Path(path_type=Path, file_okay=False, exists=True))
+@_store_option()
+@click.option("--json", "as_json", is_flag=True, help="Output result as JSON.")
+def save_command(folder: Path, store_dir: Path, as_json: bool) -> None:
+    """Verify a run FOLDER and store it whole under runs/<id>/."""
+    try:
+        stored = store.save_run(store_dir, folder)
+    except _ERRORS as exc:
+        raise _fail(exc) from exc
+    if as_json:
+        click.echo(
+            json.dumps(
+                {"id": stored.name, "path": str(stored), "index": str(store.index_path(store_dir))},
+                indent=2,
+            )
+        )
+    else:
+        click.echo(str(stored))
 
 
 @results.command("load")
 @click.argument("run_id")
 @_store_option()
-def load_command(run_id: str, store_dir: Path) -> None:
-    """Load and print one stored run JSON by RUN_ID."""
-    try:
-        payload = store.load_run(store_dir, run_id)
-    except (FileNotFoundError, ValueError, TypeError, json.JSONDecodeError) as exc:
-        raise click.ClickException(str(exc)) from exc
-    click.echo(json.dumps(payload, indent=2))
-
-
-@results.command("save")
-@click.argument("run_id")
-@_store_option()
-@click.option(
-    "--file",
-    "file_path",
-    type=str,
-    default=None,
-    help="Path to a JSON object file to store, or '-' to read from stdin.",
-)
-@click.option("--json", "as_json", is_flag=True, help="Output result as JSON.")
-def save_command(run_id: str, store_dir: Path, file_path: str | None, as_json: bool) -> None:
-    """Save a run JSON object under RUN_ID and update index.json."""
-    payload = _read_json_payload(file_path)
-    try:
-        written = store.save_run(store_dir, run_id, payload)
-    except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
-        raise click.ClickException(str(exc)) from exc
-    if as_json:
-        click.echo(
-            json.dumps(
-                {
-                    "id": run_id,
-                    "path": str(written),
-                    "index": str(store.index_path(store_dir)),
-                },
-                indent=2,
-            )
-        )
-    else:
-        click.echo(str(written))
-
-
-@results.command("save-file")
-@click.argument("run_id")
-@_store_option()
-@click.option(
-    "--source",
-    "-s",
-    "source_path",
-    type=click.Path(path_type=Path, exists=True, dir_okay=False),
-    required=True,
-    help="Path to the local source file to copy into the run folder.",
-)
 @click.option(
     "--dest",
-    "-d",
-    "dest_path",
-    type=str,
-    default=None,
-    help=(
-        "Relative destination file path or folder inside the run folder "
-        "(trailing '/' or --dir saves with the source filename)."
-    ),
+    "dest",
+    type=click.Path(path_type=Path),
+    required=True,
+    help="Where to put the whole run folder (must not exist or be empty).",
 )
-@click.option(
-    "--dir",
-    "dest_is_dir",
-    is_flag=True,
-    help="Treat --dest as a relative folder inside the run folder.",
-)
-@click.option("--json", "as_json", is_flag=True, help="Output result as JSON.")
-def save_file_command(
-    run_id: str,
-    store_dir: Path,
-    source_path: Path,
-    dest_path: str | None,
-    dest_is_dir: bool,
-    as_json: bool,
-) -> None:
-    """Save a payload or media file into a run folder at a relative path."""
+def load_command(run_id: str, store_dir: Path, dest: Path) -> None:
+    """Copy the whole stored run RUN_ID to --dest."""
     try:
-        written = store.save_file(
-            store_dir,
-            run_id,
-            source_path,
-            dest_path,
-            dest_is_dir=dest_is_dir,
-        )
-    except (FileNotFoundError, OSError, ValueError) as exc:
-        raise click.ClickException(str(exc)) from exc
-    if as_json:
-        folder = store.run_dir(store_dir, run_id)
-        click.echo(
-            json.dumps(
-                {
-                    "id": run_id,
-                    "relative_path": written.relative_to(folder).as_posix(),
-                    "path": str(written),
-                },
-                indent=2,
-            )
-        )
-    else:
-        click.echo(str(written))
+        written = store.load_run(store_dir, run_id, dest)
+    except _ERRORS as exc:
+        raise _fail(exc) from exc
+    click.echo(str(written))
 
 
-@results.command("list-files")
+@results.command("show")
 @click.argument("run_id")
 @_store_option()
-@_pagination_options
-@click.option("--json", "as_json", is_flag=True, help="Output paginated JSON.")
-def list_files_command(
+def show_command(run_id: str, store_dir: Path) -> None:
+    """Print one stored run.json by RUN_ID."""
+    try:
+        run = store.open_stored_run(store_dir, run_id)
+    except _ERRORS as exc:
+        raise _fail(exc) from exc
+    click.echo(json.dumps(run.manifest, indent=2))
+
+
+@results.command("files")
+@click.argument("run_id")
+@_store_option()
+@click.option("--role", default=None, help="Only artifacts with this role.")
+@click.option("--evaluator", default=None, help="Only artifacts for this evaluator.")
+@click.option("--trial", default=None, help="Only artifacts for this trial.")
+@click.option("--json", "as_json", is_flag=True, help="Output artifact entries as JSON.")
+def files_command(
     run_id: str,
     store_dir: Path,
-    limit: int,
-    offset: int,
+    role: str | None,
+    evaluator: str | None,
+    trial: str | None,
     as_json: bool,
 ) -> None:
-    """List relative payload file paths inside a run folder (excluding run.json)."""
+    """List a stored run's artifacts by role, evaluator or trial, with safe paths."""
     try:
-        page = store.list_run_files_page(store_dir, run_id, limit=limit, offset=offset)
-    except (FileNotFoundError, ValueError, TypeError) as exc:
-        raise click.ClickException(str(exc)) from exc
+        run = store.open_stored_run(store_dir, run_id)
+        found = run.find(role=role, evaluator=evaluator, trial=trial)
+        rows = [{**artifact.to_dict(), "location": str(run.path(artifact))} for artifact in found]
+    except _ERRORS as exc:
+        raise _fail(exc) from exc
     if as_json:
-        click.echo(json.dumps(page.to_dict(), indent=2))
+        click.echo(json.dumps(rows, indent=2))
     else:
-        for rel_path in page.items:
-            click.echo(rel_path)
+        for row in rows:
+            click.echo(row["location"])
 
 
 @results.command("delete")
@@ -248,8 +203,8 @@ def delete_command(run_id: str, store_dir: Path, as_json: bool) -> None:
     """Delete one stored run by RUN_ID and update index.json."""
     try:
         store.delete_run(store_dir, run_id)
-    except (FileNotFoundError, ValueError, TypeError, json.JSONDecodeError) as exc:
-        raise click.ClickException(str(exc)) from exc
+    except _ERRORS as exc:
+        raise _fail(exc) from exc
     if as_json:
         click.echo(json.dumps({"deleted": run_id}, indent=2))
     else:
@@ -259,81 +214,49 @@ def delete_command(run_id: str, store_dir: Path, as_json: bool) -> None:
 @results.command("path")
 @click.argument("run_id", required=False)
 @_store_option()
-@click.option(
-    "--dir",
-    "as_dir",
-    is_flag=True,
-    help="Print the run folder (<store>/runs/<id>) instead of run.json.",
-)
-@click.option(
-    "--file",
-    "rel_file",
-    type=str,
-    default=None,
-    help="Print the path to a relative payload file inside the run folder.",
-)
-def path_command(
-    run_id: str | None,
-    store_dir: Path,
-    as_dir: bool,
-    rel_file: str | None,
-) -> None:
-    """Print the path to run.json, a run folder (--dir), a payload file (--file), or the store."""
-    if as_dir and rel_file is not None:
-        raise click.UsageError("Cannot combine --dir and --file.")
-    if run_id is None and (as_dir or rel_file is not None):
-        raise click.UsageError("RUN_ID is required when using --dir or --file.")
+@click.option("--dir", "as_dir", is_flag=True, help="Print the run folder instead of run.json.")
+def path_command(run_id: str | None, store_dir: Path, as_dir: bool) -> None:
+    """Print the path to a stored run.json, its folder (--dir), or the store."""
+    if run_id is None and as_dir:
+        raise click.UsageError("RUN_ID is required when using --dir.")
     try:
         if run_id is None:
             target = store.index_path(store_dir).parent
-        elif rel_file is not None:
-            target = store.file_path(store_dir, run_id, rel_file, must_exist=True)
         elif as_dir:
             target = store.run_dir(store_dir, run_id, must_exist=True)
         else:
             target = store.run_path(store_dir, run_id, must_exist=True)
-    except (FileNotFoundError, ValueError) as exc:
-        raise click.ClickException(str(exc)) from exc
+    except _ERRORS as exc:
+        raise _fail(exc) from exc
     click.echo(str(target))
 
 
 @results.group("index")
 def index_group() -> None:
-    """Locate, build, and inspect the derived index.json file."""
+    """Locate, rebuild and show the derived top-level index.json."""
 
 
 @index_group.command("path")
-@click.argument("run_id", required=False)
 @_store_option()
-def index_path_command(run_id: str | None, store_dir: Path) -> None:
-    """Ensure index.json exists (store-wide or for RUN_ID) and print its path."""
+def index_path_command(store_dir: Path) -> None:
+    """Ensure index.json exists and print its path."""
     try:
-        if run_id is None:
-            target = store.ensure_index(store_dir)
-        else:
-            target = store.ensure_run_index(store_dir, run_id)
-    except (FileNotFoundError, ValueError, TypeError, json.JSONDecodeError) as exc:
-        raise click.ClickException(str(exc)) from exc
+        target = store.ensure_index(store_dir)
+    except _ERRORS as exc:
+        raise _fail(exc) from exc
     click.echo(str(target))
 
 
 @index_group.command("rebuild")
-@click.argument("run_id", required=False)
 @_store_option()
 @click.option("--json", "as_json", is_flag=True, help="Output result as JSON.")
-def index_rebuild_command(run_id: str | None, store_dir: Path, as_json: bool) -> None:
-    """Rebuild index.json (store-wide or for RUN_ID) from files on disk."""
+def index_rebuild_command(store_dir: Path, as_json: bool) -> None:
+    """Rebuild index.json from the runs/<id>/run.json files alone."""
     try:
-        if run_id is None:
-            target = store.rebuild_index(store_dir)
-            data = store.load_index(store_dir, rebuild_if_missing=False)
-            count = len(data["runs"])
-        else:
-            target = store.rebuild_run_index(store_dir, run_id)
-            data = store.load_run_index(store_dir, run_id, rebuild_if_missing=False)
-            count = len(data["files"])
-    except (FileNotFoundError, ValueError, TypeError, json.JSONDecodeError) as exc:
-        raise click.ClickException(str(exc)) from exc
+        target = store.rebuild_index(store_dir)
+        count = len(store.load_index(store_dir, rebuild_if_missing=False)["runs"])
+    except _ERRORS as exc:
+        raise _fail(exc) from exc
     if as_json:
         click.echo(json.dumps({"index": str(target), "count": count}, indent=2))
     else:
@@ -341,32 +264,15 @@ def index_rebuild_command(run_id: str | None, store_dir: Path, as_json: bool) ->
 
 
 @index_group.command("show")
-@click.argument("run_id", required=False)
 @_store_option()
 @_pagination_options
-@click.option(
-    "--rebuild",
-    is_flag=True,
-    help="Rebuild index.json from disk before reading.",
-)
-def index_show_command(
-    run_id: str | None,
-    store_dir: Path,
-    limit: int,
-    offset: int,
-    rebuild: bool,
-) -> None:
-    """Print index.json (paginated store index, or per-run index for RUN_ID)."""
+@click.option("--rebuild", is_flag=True, help="Rebuild index.json from runs/ before reading.")
+def index_show_command(store_dir: Path, limit: int, offset: int, rebuild: bool) -> None:
+    """Print a paginated slice of index.json."""
     try:
-        if run_id is None:
-            if rebuild:
-                store.rebuild_index(store_dir)
-            page = store.list_index_page(store_dir, limit=limit, offset=offset)
-            click.echo(json.dumps(page.to_dict(), indent=2))
-        else:
-            if rebuild:
-                store.rebuild_run_index(store_dir, run_id)
-            data = store.load_run_index(store_dir, run_id)
-            click.echo(json.dumps(data, indent=2))
-    except (FileNotFoundError, ValueError, TypeError, json.JSONDecodeError) as exc:
-        raise click.ClickException(str(exc)) from exc
+        if rebuild:
+            store.rebuild_index(store_dir)
+        page = store.list_runs_page(store_dir, limit=limit, offset=offset)
+    except _ERRORS as exc:
+        raise _fail(exc) from exc
+    click.echo(json.dumps(page.to_dict(), indent=2))

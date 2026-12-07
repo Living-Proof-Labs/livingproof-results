@@ -1,0 +1,549 @@
+# SPDX-License-Identifier: Apache-2.0
+"""The ``run.json`` contract: shipped schema, writer, reader and verify.
+
+``run.json`` lists every file in a run folder (with its role, SHA-256 and media type) and
+carries the run-level fields. A folder without ``run.json`` is not a run.
+"""
+
+import hashlib
+import json
+import mimetypes
+import os
+import secrets
+import shutil
+import tempfile
+import time
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from functools import cache
+from importlib.resources import files
+from pathlib import Path, PurePosixPath
+from typing import Any
+
+from jsonschema import Draft202012Validator
+
+RUN_FORMAT = "livingproof-run-result/2.0.0"
+RUN_FILE = "run.json"
+SCHEMA_RESOURCE = ("schema", "run.schema.json")
+ROLE_FILE = "file"
+ROLE_EVALUATOR_RESULT = "evaluator-result"
+DEFAULT_MEDIA_TYPE = "application/octet-stream"
+_EXTRA_MEDIA_TYPES = {
+    ".mcap": "application/x-mcap",
+    ".jsonl": "application/x-ndjson",
+    ".ndjson": "application/x-ndjson",
+    ".md": "text/markdown",
+    ".yaml": "application/yaml",
+    ".yml": "application/yaml",
+    ".webm": "video/webm",
+    ".log": "text/plain",
+}
+# Built-in tables only, so the result never depends on the host's /etc/mime.types.
+_MIME = mimetypes.MimeTypes(filenames=())
+
+
+class RunVerificationError(ValueError):
+    """Raised when a run folder does not satisfy the ``run.json`` contract."""
+
+    def __init__(self, folder: Path, problems: list[str]) -> None:
+        self.folder = folder
+        self.problems = problems
+        super().__init__(f"Run folder {folder} failed verification: " + "; ".join(problems))
+
+
+def schema_text() -> str:
+    """Return the shipped ``run.schema.json`` text exactly as packaged."""
+    resource = files("livingproof_results")
+    for part in SCHEMA_RESOURCE:
+        resource = resource / part
+    return resource.read_text(encoding="utf-8")
+
+
+@cache
+def _schema() -> dict[str, Any]:
+    return json.loads(schema_text())
+
+
+def load_schema() -> dict[str, Any]:
+    """Return a copy of the shipped ``run.json`` JSON Schema."""
+    return json.loads(schema_text())
+
+
+def schema_errors(manifest: Any) -> list[str]:
+    """Return schema violations of ``manifest`` against the shipped schema (empty if valid)."""
+    validator = Draft202012Validator(_schema())
+    errors = sorted(validator.iter_errors(manifest), key=lambda e: list(e.absolute_path))
+    return [
+        f"schema: {'/'.join(str(p) for p in error.absolute_path) or '<root>'}: {error.message}"
+        for error in errors
+    ]
+
+
+def uuid7() -> str:
+    """Return a new lowercase UUIDv7 string (time-ordered)."""
+    millis = time.time_ns() // 1_000_000
+    value = (millis & ((1 << 48) - 1)) << 80
+    value |= 0x7 << 76
+    value |= secrets.randbits(12) << 64
+    value |= 0b10 << 62
+    value |= secrets.randbits(62)
+    hexed = f"{value:032x}"
+    return f"{hexed[:8]}-{hexed[8:12]}-{hexed[12:16]}-{hexed[16:20]}-{hexed[20:]}"
+
+
+def media_type_for(path: str | Path) -> str:
+    """Return the media type for a file name, deterministic across hosts."""
+    name = str(path)
+    suffix = PurePosixPath(name).suffix.lower()
+    if suffix in _EXTRA_MEDIA_TYPES:
+        return _EXTRA_MEDIA_TYPES[suffix]
+    guessed, _ = _MIME.guess_type(name, strict=False)
+    return guessed or DEFAULT_MEDIA_TYPE
+
+
+def sha256_file(path: Path) -> str:
+    """Return the hex SHA-256 of a file's bytes."""
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def check_relative_path(relative: str) -> PurePosixPath:
+    """Validate a canonical run-relative path and return it.
+
+    Refuses non-strings, empty paths, absolute paths, backslashes, ``.``/``..``/empty
+    segments and ``run.json`` itself.
+    """
+    if not isinstance(relative, str) or relative == "":
+        raise ValueError(f"Run path must be a non-empty string, got {relative!r}.")
+    if "\\" in relative:
+        raise ValueError(f"Run path must use forward slashes, got {relative!r}.")
+    if "\x00" in relative:
+        raise ValueError(f"Run path must not contain NUL, got {relative!r}.")
+    if relative.startswith("/") or PurePosixPath(relative).is_absolute():
+        raise ValueError(f"Run path must be relative, got {relative!r}.")
+    if len(relative) >= 2 and relative[1] == ":":
+        raise ValueError(f"Run path must not carry a drive, got {relative!r}.")
+    segments = relative.split("/")
+    if any(segment == ".." for segment in segments):
+        raise ValueError(f"Run path must not contain '..', got {relative!r}.")
+    if any(segment in ("", ".") for segment in segments):
+        raise ValueError(
+            f"Run path must be canonical (no '.' or empty segments), got {relative!r}."
+        )
+    if relative == RUN_FILE:
+        raise ValueError("run.json cannot be an artifact path.")
+    return PurePosixPath(relative)
+
+
+def resolve_in_folder(folder: Path, relative: str) -> Path:
+    """Return ``folder/relative`` after refusing unsafe paths and symlink escapes."""
+    rel = check_relative_path(relative)
+    target = folder.joinpath(*rel.parts)
+    root = folder.resolve()
+    try:
+        target.resolve().relative_to(root)
+    except ValueError as exc:
+        raise ValueError(f"Run path {relative!r} escapes the run folder.") from exc
+    return target
+
+
+def _check_segment(value: str, label: str) -> str:
+    if not isinstance(value, str) or not value or "/" in value or "\\" in value:
+        raise ValueError(f"{label} {value!r} cannot be used in the default layout; pass dest.")
+    if value in (".", ".."):
+        raise ValueError(f"{label} {value!r} cannot be used in the default layout; pass dest.")
+    return value
+
+
+def default_layout(
+    source_name: str,
+    role: str,
+    *,
+    evaluator: str | None = None,
+    trial: str | None = None,
+) -> str:
+    """Return the default run-relative path for a file.
+
+    - ``evaluator-result`` with evaluator and trial: ``evaluators/<evaluator>/<trial><suffix>``
+    - otherwise ``[evaluators/<evaluator>/][trials/<trial>/][<role>/]<name>``, where the
+      role folder is omitted for role ``file``.
+    """
+    name = _check_segment(source_name, "File name")
+    if role == ROLE_EVALUATOR_RESULT and evaluator and trial:
+        suffix = "".join(PurePosixPath(name).suffixes)
+        return (
+            "/".join(
+                (
+                    "evaluators",
+                    _check_segment(evaluator, "Evaluator"),
+                    _check_segment(trial, "Trial"),
+                )
+            )
+            + suffix
+        )
+    parts: list[str] = []
+    if evaluator is not None:
+        parts += ["evaluators", _check_segment(evaluator, "Evaluator")]
+    if trial is not None:
+        parts += ["trials", _check_segment(trial, "Trial")]
+    if role != ROLE_FILE:
+        parts.append(_check_segment(role, "Role"))
+    parts.append(name)
+    return "/".join(parts)
+
+
+def _utc_now() -> str:
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+
+def _copy_file(source: Path, target: Path) -> None:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "wb") as dst, source.open("rb") as src:
+            shutil.copyfileobj(src, dst)
+        os.replace(tmp_name, target)
+    except BaseException:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+
+def write_json_atomic(path: Path, payload: Any) -> None:
+    """Write ``payload`` as indented JSON to ``path`` atomically."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(json.dumps(payload, indent=2) + "\n")
+        os.replace(tmp_name, path)
+    except BaseException:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+
+@dataclass(frozen=True)
+class Artifact:
+    """One file listed in ``run.json``."""
+
+    id: str
+    role: str
+    path: str
+    sha256: str
+    media_type: str
+    evaluator: str | None = None
+    trial: str | None = None
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> "Artifact":
+        return cls(
+            id=data["id"],
+            role=data["role"],
+            path=data["path"],
+            sha256=data["sha256"],
+            media_type=data["media_type"],
+            evaluator=data.get("evaluator"),
+            trial=data.get("trial"),
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        data: dict[str, Any] = {"id": self.id, "role": self.role}
+        if self.evaluator is not None:
+            data["evaluator"] = self.evaluator
+        if self.trial is not None:
+            data["trial"] = self.trial
+        data.update({"path": self.path, "sha256": self.sha256, "media_type": self.media_type})
+        return data
+
+
+class RunWriter:
+    """Build a run folder: add files by role, then ``finish()`` writes ``run.json`` last.
+
+    Results computes each file's relative path, SHA-256 and media type.
+    """
+
+    def __init__(self, folder: Path, *, run_id: str | None = None) -> None:
+        self.folder = Path(folder)
+        if (self.folder / RUN_FILE).exists():
+            raise FileExistsError(f"{self.folder / RUN_FILE} already exists; a run is immutable.")
+        self.folder.mkdir(parents=True, exist_ok=True)
+        self.id = run_id if run_id is not None else uuid7()
+        self._artifacts: dict[str, Artifact] = {}
+        self._paths: set[str] = set()
+        self._evaluators: list[dict[str, Any]] = []
+        self._finished = False
+
+    @property
+    def artifacts(self) -> list[Artifact]:
+        return list(self._artifacts.values())
+
+    def _require_open(self) -> None:
+        if self._finished:
+            raise RuntimeError("This run has been finished; run.json is already written.")
+
+    def add_file(
+        self,
+        source: Path,
+        role: str,
+        *,
+        evaluator: str | None = None,
+        trial: str | None = None,
+        dest: str | None = None,
+        artifact_id: str | None = None,
+    ) -> Artifact:
+        """Copy ``source`` into the run folder and register it with ``role``.
+
+        Without ``dest`` the default layout picks the path. ``source`` may already be the
+        file at ``dest`` inside the folder, in which case it is registered in place.
+        """
+        self._require_open()
+        source = Path(source)
+        if not isinstance(role, str) or not role:
+            raise ValueError("role must be a non-empty string.")
+        if not source.is_file():
+            raise FileNotFoundError(f"Source file does not exist: {source}")
+        relative = (
+            dest
+            if dest is not None
+            else default_layout(source.name, role, evaluator=evaluator, trial=trial)
+        )
+        target = resolve_in_folder(self.folder, relative)
+        if relative in self._paths:
+            raise ValueError(f"Path {relative!r} is already registered in this run.")
+        identifier = artifact_id if artifact_id is not None else relative
+        if identifier in self._artifacts:
+            raise ValueError(f"Artifact id {identifier!r} is already registered in this run.")
+        if not (target.exists() and target.resolve() == source.resolve()):
+            _copy_file(source, target)
+        artifact = Artifact(
+            id=identifier,
+            role=role,
+            path=relative,
+            sha256=sha256_file(target),
+            media_type=media_type_for(relative),
+            evaluator=evaluator,
+            trial=trial,
+        )
+        self._artifacts[identifier] = artifact
+        self._paths.add(relative)
+        return artifact
+
+    def save_file(self, source: Path, dest: str | None = None) -> Artifact:
+        """Thin alias of :meth:`add_file` that registers role ``file``."""
+        return self.add_file(source, ROLE_FILE, dest=dest)
+
+    def add_evaluator(
+        self,
+        evaluator_id: str,
+        *,
+        version: str,
+        verdict: str,
+        artifacts: Iterable[str | Artifact] = (),
+        grading: str | None = None,
+        result_format: str | None = None,
+    ) -> dict[str, Any]:
+        """Record one evaluator's verdict and the ids of its artifacts."""
+        self._require_open()
+        entry: dict[str, Any] = {"id": evaluator_id, "version": version}
+        if grading is not None:
+            entry["grading"] = grading
+        entry["verdict"] = verdict
+        if result_format is not None:
+            entry["result_format"] = result_format
+        entry["artifacts"] = [a.id if isinstance(a, Artifact) else a for a in artifacts]
+        self._evaluators.append(entry)
+        return entry
+
+    def manifest(
+        self,
+        *,
+        trial: str | Mapping[str, Any],
+        verdict: str,
+        started_at: str | None = None,
+        provenance: Mapping[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Return the ``run.json`` object for the current state."""
+        trial_obj = {"name": trial} if isinstance(trial, str) else dict(trial)
+        return {
+            "format": RUN_FORMAT,
+            "id": self.id,
+            "trial": trial_obj,
+            "verdict": verdict,
+            "started_at": started_at if started_at is not None else _utc_now(),
+            "provenance": dict(provenance or {}),
+            "evaluators": [dict(e) for e in self._evaluators],
+            "artifacts": [a.to_dict() for a in self._artifacts.values()],
+        }
+
+    def finish(
+        self,
+        *,
+        trial: str | Mapping[str, Any],
+        verdict: str,
+        started_at: str | None = None,
+        provenance: Mapping[str, Any] | None = None,
+    ) -> Path:
+        """Verify the folder and write ``run.json`` last. Returns its path."""
+        self._require_open()
+        manifest = self.manifest(
+            trial=trial, verdict=verdict, started_at=started_at, provenance=provenance
+        )
+        problems = verify_manifest(self.folder, manifest)
+        if problems:
+            raise RunVerificationError(self.folder, problems)
+        target = self.folder / RUN_FILE
+        write_json_atomic(target, manifest)
+        self._finished = True
+        return target
+
+
+def _listed_files(folder: Path) -> set[str]:
+    found: set[str] = set()
+    for path in folder.rglob("*"):
+        if path.is_file() or path.is_symlink():
+            relative = path.relative_to(folder).as_posix()
+            if relative != RUN_FILE:
+                found.add(relative)
+    return found
+
+
+def verify_manifest(folder: Path, manifest: Any) -> list[str]:
+    """Return every contract problem of ``manifest`` against the files in ``folder``."""
+    problems = schema_errors(manifest)
+    if not isinstance(manifest, dict):
+        return problems or ["run.json must be a JSON object."]
+    artifacts = manifest.get("artifacts")
+    if not isinstance(artifacts, list):
+        return problems
+    seen_ids: set[str] = set()
+    seen_paths: set[str] = set()
+    for index, entry in enumerate(artifacts):
+        if not isinstance(entry, dict):
+            continue
+        artifact_id = entry.get("id")
+        if isinstance(artifact_id, str):
+            if artifact_id in seen_ids:
+                problems.append(f"artifacts/{index}: duplicate artifact id {artifact_id!r}")
+            seen_ids.add(artifact_id)
+        relative = entry.get("path")
+        if not isinstance(relative, str):
+            continue
+        if relative in seen_paths:
+            problems.append(f"artifacts/{index}: duplicate path {relative!r}")
+        seen_paths.add(relative)
+        try:
+            target = resolve_in_folder(folder, relative)
+        except ValueError as exc:
+            problems.append(f"artifacts/{index}: unsafe path: {exc}")
+            continue
+        if not target.is_file():
+            problems.append(f"artifacts/{index}: missing file {relative!r}")
+            continue
+        expected = entry.get("sha256")
+        actual = sha256_file(target)
+        if expected != actual:
+            problems.append(
+                f"artifacts/{index}: sha256 mismatch for {relative!r}: "
+                f"run.json says {expected}, file is {actual}"
+            )
+    for index, evaluator in enumerate(manifest.get("evaluators") or []):
+        if not isinstance(evaluator, dict):
+            continue
+        for ref in evaluator.get("artifacts") or []:
+            if isinstance(ref, str) and ref not in seen_ids:
+                problems.append(f"evaluators/{index}: unknown artifact id {ref!r}")
+    if folder.is_dir():
+        for extra in sorted(_listed_files(folder) - seen_paths):
+            problems.append(f"unlisted file {extra!r} is not in run.json")
+    return problems
+
+
+class Run:
+    """Read access to a run folder through its ``run.json``. No caller builds paths."""
+
+    def __init__(self, folder: Path, manifest: dict[str, Any]) -> None:
+        self.folder = folder
+        self.manifest = manifest
+
+    @property
+    def id(self) -> str:
+        return self.manifest["id"]
+
+    @property
+    def artifacts(self) -> list[Artifact]:
+        return [Artifact.from_dict(entry) for entry in self.manifest.get("artifacts", [])]
+
+    def find(
+        self,
+        *,
+        role: str | None = None,
+        evaluator: str | None = None,
+        trial: str | None = None,
+    ) -> list[Artifact]:
+        """Return artifacts matching every given filter, in ``run.json`` order."""
+        return [
+            artifact
+            for artifact in self.artifacts
+            if (role is None or artifact.role == role)
+            and (evaluator is None or artifact.evaluator == evaluator)
+            and (trial is None or artifact.trial == trial)
+        ]
+
+    def artifact(self, artifact_id: str) -> Artifact:
+        for artifact in self.artifacts:
+            if artifact.id == artifact_id:
+                return artifact
+        raise KeyError(f"No artifact {artifact_id!r} in run {self.id!r}.")
+
+    def path(self, artifact: Artifact | str) -> Path:
+        """Return the safe absolute location of an artifact (object or id)."""
+        item = self.artifact(artifact) if isinstance(artifact, str) else artifact
+        return resolve_in_folder(self.folder, item.path)
+
+    def problems(self) -> list[str]:
+        return verify_manifest(self.folder, self.manifest)
+
+    def verify(self) -> "Run":
+        """Raise :class:`RunVerificationError` unless the run folder meets the contract."""
+        problems = self.problems()
+        if problems:
+            raise RunVerificationError(self.folder, problems)
+        return self
+
+
+def read_manifest(folder: Path) -> dict[str, Any]:
+    """Load ``<folder>/run.json`` as a JSON object."""
+    target = Path(folder) / RUN_FILE
+    if not target.is_file():
+        raise FileNotFoundError(f"{folder} is not a run folder: {RUN_FILE} is missing.")
+    payload = json.loads(target.read_text(encoding="utf-8"))
+    if not isinstance(payload, dict):
+        raise RunVerificationError(Path(folder), ["run.json must be a JSON object."])
+    return payload
+
+
+def open_run(folder: Path) -> Run:
+    """Open a run folder for reading (does not verify; call ``.verify()``)."""
+    folder = Path(folder)
+    return Run(folder, read_manifest(folder))
+
+
+def verify_run(folder: Path) -> Run:
+    """Open and verify a run folder; raise :class:`RunVerificationError` on any problem."""
+    folder = Path(folder)
+    try:
+        run = open_run(folder)
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+        raise RunVerificationError(folder, [f"run.json is not valid JSON: {exc}"]) from exc
+    except FileNotFoundError as exc:
+        raise RunVerificationError(folder, [str(exc)]) from exc
+    return run.verify()
