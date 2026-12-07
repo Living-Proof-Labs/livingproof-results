@@ -152,6 +152,94 @@ def save_command(run_id: str, store_dir: Path, file_path: str | None, as_json: b
         click.echo(str(written))
 
 
+@results.command("save-file")
+@click.argument("run_id")
+@_store_option()
+@click.option(
+    "--source",
+    "-s",
+    "source_path",
+    type=click.Path(path_type=Path, exists=True, dir_okay=False),
+    required=True,
+    help="Path to the local source file to copy into the run folder.",
+)
+@click.option(
+    "--dest",
+    "-d",
+    "dest_path",
+    type=str,
+    default=None,
+    help=(
+        "Relative destination file path or folder inside the run folder "
+        "(trailing '/' or --dir saves with the source filename)."
+    ),
+)
+@click.option(
+    "--dir",
+    "dest_is_dir",
+    is_flag=True,
+    help="Treat --dest as a relative folder inside the run folder.",
+)
+@click.option("--json", "as_json", is_flag=True, help="Output result as JSON.")
+def save_file_command(
+    run_id: str,
+    store_dir: Path,
+    source_path: Path,
+    dest_path: str | None,
+    dest_is_dir: bool,
+    as_json: bool,
+) -> None:
+    """Save a payload or media file into a run folder at a relative path."""
+    try:
+        written = store.save_file(
+            store_dir,
+            run_id,
+            source_path,
+            dest_path,
+            dest_is_dir=dest_is_dir,
+        )
+    except (FileNotFoundError, OSError, ValueError) as exc:
+        raise click.ClickException(str(exc)) from exc
+    if as_json:
+        folder = store.run_dir(store_dir, run_id)
+        click.echo(
+            json.dumps(
+                {
+                    "id": run_id,
+                    "relative_path": written.relative_to(folder).as_posix(),
+                    "path": str(written),
+                },
+                indent=2,
+            )
+        )
+    else:
+        click.echo(str(written))
+
+
+@results.command("list-files")
+@click.argument("run_id")
+@_store_option()
+@_pagination_options
+@click.option("--json", "as_json", is_flag=True, help="Output paginated JSON.")
+def list_files_command(
+    run_id: str,
+    store_dir: Path,
+    limit: int,
+    offset: int,
+    as_json: bool,
+) -> None:
+    """List relative payload file paths inside a run folder (excluding run.json)."""
+    try:
+        page = store.list_run_files_page(store_dir, run_id, limit=limit, offset=offset)
+    except (FileNotFoundError, ValueError, TypeError) as exc:
+        raise click.ClickException(str(exc)) from exc
+    if as_json:
+        click.echo(json.dumps(page.to_dict(), indent=2))
+    else:
+        for rel_path in page.items:
+            click.echo(rel_path)
+
+
 @results.command("delete")
 @click.argument("run_id")
 @_store_option()
@@ -177,11 +265,29 @@ def delete_command(run_id: str, store_dir: Path, as_json: bool) -> None:
     is_flag=True,
     help="Print the run folder (<store>/runs/<id>) instead of run.json.",
 )
-def path_command(run_id: str | None, store_dir: Path, as_dir: bool) -> None:
-    """Print the path to a stored run.json (or folder with --dir), or the store folder."""
+@click.option(
+    "--file",
+    "rel_file",
+    type=str,
+    default=None,
+    help="Print the path to a relative payload file inside the run folder.",
+)
+def path_command(
+    run_id: str | None,
+    store_dir: Path,
+    as_dir: bool,
+    rel_file: str | None,
+) -> None:
+    """Print the path to run.json, a run folder (--dir), a payload file (--file), or the store."""
+    if as_dir and rel_file is not None:
+        raise click.UsageError("Cannot combine --dir and --file.")
+    if run_id is None and (as_dir or rel_file is not None):
+        raise click.UsageError("RUN_ID is required when using --dir or --file.")
     try:
         if run_id is None:
             target = store.index_path(store_dir).parent
+        elif rel_file is not None:
+            target = store.file_path(store_dir, run_id, rel_file, must_exist=True)
         elif as_dir:
             target = store.run_dir(store_dir, run_id, must_exist=True)
         else:

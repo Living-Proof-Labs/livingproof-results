@@ -155,3 +155,94 @@ def test_load_run_rejects_non_object_json(tmp_path):
     (tmp_path / "runs" / "arr" / "run.json").write_text("[1, 2, 3]", encoding="utf-8")
     with pytest.raises(TypeError, match="Expected a JSON object"):
         store.load_run(tmp_path, "arr")
+
+
+def test_save_file_supports_root_folder_trailing_slash_dir_flag_and_explicit_path(tmp_path):
+    store_dir = tmp_path / "store"
+    store.save_run(store_dir, "run-media", {"id": "run-media"})
+
+    src_video = tmp_path / "clip.mp4"
+    src_video.write_bytes(b"\x00\x01\x02video")
+    src_log = tmp_path / "telemetry.mcap"
+    src_log.write_bytes(b"mcap-bytes")
+
+    # 1. Default (dest=None): saved at <run_dir>/<source.name>
+    root_saved = store.save_file(store_dir, "run-media", src_video)
+    assert root_saved == store_dir / "runs" / "run-media" / "clip.mp4"
+    assert root_saved.read_bytes() == b"\x00\x01\x02video"
+
+    # 2. Trailing slash: treated as relative folder
+    folder_saved = store.save_file(store_dir, "run-media", src_video, "media/")
+    assert folder_saved == store_dir / "runs" / "run-media" / "media" / "clip.mp4"
+
+    # 3. Existing directory without trailing slash: treated as folder
+    existing_dir_saved = store.save_file(store_dir, "run-media", src_log, "media")
+    assert existing_dir_saved == store_dir / "runs" / "run-media" / "media" / "telemetry.mcap"
+
+    # 4. dest_is_dir=True: creates folder and saves with source filename
+    flag_dir_saved = store.save_file(
+        store_dir,
+        "run-media",
+        src_log,
+        "logs/raw",
+        dest_is_dir=True,
+    )
+    assert flag_dir_saved == store_dir / "runs" / "run-media" / "logs" / "raw" / "telemetry.mcap"
+
+    # 5. Explicit relative file path (renaming)
+    explicit_saved = store.save_file(
+        store_dir,
+        "run-media",
+        src_video,
+        "thumbnails/preview.mp4",
+    )
+    assert explicit_saved == store_dir / "runs" / "run-media" / "thumbnails" / "preview.mp4"
+
+    assert store.list_run_files(store_dir, "run-media") == [
+        "clip.mp4",
+        "logs/raw/telemetry.mcap",
+        "media/clip.mp4",
+        "media/telemetry.mcap",
+        "thumbnails/preview.mp4",
+    ]
+    assert (
+        store.file_path(store_dir, "run-media", "media/clip.mp4", must_exist=True) == folder_saved
+    )
+
+
+@pytest.mark.parametrize(
+    "bad_dest",
+    [
+        "/abs/path.bin",
+        "../escape.bin",
+        "a/../../escape.bin",
+        "win\\path.bin",
+        "run.json",
+    ],
+)
+def test_save_file_rejects_unsafe_or_reserved_paths(tmp_path, bad_dest):
+    store_dir = tmp_path / "store"
+    store.save_run(store_dir, "run-safe", {"id": "run-safe"})
+    src = tmp_path / "data.bin"
+    src.write_bytes(b"123")
+    with pytest.raises(ValueError):
+        store.save_file(store_dir, "run-safe", src, bad_dest)
+
+
+def test_list_run_files_pagination(tmp_path):
+    store_dir = tmp_path / "store"
+    store.save_run(store_dir, "run-files", {"id": "run-files"})
+    src = tmp_path / "item.bin"
+    src.write_bytes(b"x")
+    for i in range(25):
+        store.save_file(store_dir, "run-files", src, f"blobs/f-{i:02d}.bin")
+
+    page1 = store.list_run_files_page(store_dir, "run-files")
+    assert len(page1.items) == 20
+    assert page1.total == 25
+    assert page1.has_more is True
+    assert page1.next_offset == 20
+
+    page2 = store.list_run_files_page(store_dir, "run-files", limit=10, offset=20)
+    assert len(page2.items) == 5
+    assert page2.has_more is False
