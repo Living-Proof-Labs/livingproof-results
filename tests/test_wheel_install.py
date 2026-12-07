@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
+import json
 import os
 import subprocess
 import sys
@@ -57,3 +58,29 @@ def test_clean_wheel_install_and_cli(tmp_path):
         check=True,
     )
     assert FIXTURE_RUN_ID in load_res.stdout
+
+    work_store = tmp_path / "wheel-store"
+    subprocess.run([str(cli_bin), "init", "--store", str(work_store)], check=True)
+    subprocess.run(
+        [str(cli_bin), "save", "wheel-run", "--store", str(work_store), "--file", "-"],
+        input=json.dumps({"wheel": True}),
+        text=True,
+        check=True,
+    )
+    idx_path_res = subprocess.run(
+        [str(cli_bin), "index", "path", "--store", str(work_store)],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert Path(idx_path_res.stdout.strip()).is_file()
+
+    idx_show_res = subprocess.run(
+        [str(cli_bin), "index", "show", "--store", str(work_store)],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert json.loads(idx_show_res.stdout)["items"] == [{"id": "wheel-run"}]
+
+    subprocess.run([str(cli_bin), "delete", "wheel-run", "--store", str(work_store)], check=True)
