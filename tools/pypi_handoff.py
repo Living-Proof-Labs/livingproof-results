@@ -8,6 +8,7 @@ import os
 import re
 import shutil
 import subprocess
+from importlib.metadata import EntryPoints, entry_points
 from pathlib import Path
 
 REPO = "Living-Proof-Labs/livingproof-results"
@@ -17,6 +18,9 @@ LAST_PRE_AUTOMATION = (1, 0, 0)
 SHA = re.compile(r"[0-9a-f]{40}")
 RUN = re.compile(r"[1-9][0-9]{0,19}")
 REQUIRED_JOB_SUFFIXES = ("release", "publish")
+COMMAND_GROUP = "livingproof.commands"
+RETIRED_COMMAND_GROUPS = ("livingproof.capability.commands",)
+COMMAND_ENTRY_POINT = ("results", "livingproof_results.cli:results")
 
 
 def require(condition: bool, message: str) -> None:
@@ -137,10 +141,31 @@ def stage(release_json: Path, downloads: Path, output: Path, tag: str, source_sh
     return "".join(checksum_lines)
 
 
+def check_entry_points(available: EntryPoints) -> None:
+    """Require `results` under livingproof.commands and nothing under retired groups."""
+    name, value = COMMAND_ENTRY_POINT
+    registered = [(ep.name, ep.value) for ep in available.select(group=COMMAND_GROUP, name=name)]
+    require(
+        registered == [COMMAND_ENTRY_POINT],
+        f"Expected exactly {name} = {value} under {COMMAND_GROUP}, found {registered}",
+    )
+    for group in RETIRED_COMMAND_GROUPS:
+        stale = [
+            f"{ep.name} = {ep.value}"
+            for ep in available.select(group=group)
+            if ep.value.split(":", 1)[0].split(".", 1)[0] == "livingproof_results"
+        ]
+        require(not stale, f"Results still registers under retired group {group}: {stale}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("authenticate")
+    sub.add_parser(
+        "check-entry-points",
+        help="Check the running interpreter's installed Results entry points",
+    )
     stage_parser = sub.add_parser("stage")
     stage_parser.add_argument("--release-json", type=Path, required=True)
     stage_parser.add_argument("--downloads", type=Path, required=True)
@@ -149,6 +174,8 @@ def main() -> None:
     args = parser.parse_args()
     if args.command == "authenticate":
         authenticate(os.environ["TAG"], os.environ["SOURCE_SHA"], os.environ["RELEASE_RUN_ID"])
+    elif args.command == "check-entry-points":
+        check_entry_points(entry_points())
     elif args.command == "stage":
         checksums = stage(
             args.release_json,

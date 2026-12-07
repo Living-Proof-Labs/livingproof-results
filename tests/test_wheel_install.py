@@ -78,6 +78,12 @@ def test_clean_wheel_install_ships_schema_entry_point_and_cli(tmp_path):
     assert report["verified"] == GOLDEN_RUN_ID
     assert report["commands"] == ["results=livingproof_results.cli:results"]
     assert report["capability"] == []
+    # The PyPI prepare job runs this exact command against each staged distribution.
+    subprocess.run(
+        [str(python), "-I", str(ROOT / "tools" / "pypi_handoff.py"), "check-entry-points"],
+        check=True,
+        cwd=tmp_path,
+    )
 
     def cli(*args):
         return subprocess.run(
