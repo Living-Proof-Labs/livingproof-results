@@ -1,6 +1,6 @@
 # livingproof-results
 
-Status: design only. Agreed in discussion on 2026-12-07 and not yet approved to build. Nothing described here is built, released or installable.
+Status: released on PyPI as `livingproof-results` 2.x. It ships the `run.json` run folder contract (packaged JSON Schema, writer, reader and verify), the local results store (`runs/<id>/` plus a derived `index.json`), the `results` CLI, a golden results folder and the shared [conformance check](#conformance-check). Later sections record the design agreed on 2026-12-07; the parts that live in other repositories are tracked there.
 
 ## Scope
 
@@ -38,6 +38,30 @@ flowchart LR
 
 Schemas will ship inside the versioned Python package, so consumers will pin a contract version the same way they pin code.
 
+## Conformance check
+
+The package ships one golden results folder (`index.json` plus one `runs/<id>/` folder with an evaluator result, an evidence manifest, a media file and one file with an unknown role) and the check every writer and reader runs against it.
+
+```console
+livingproof-results verify <run folder or results folder>
+```
+
+For a run folder it checks `run.json` against the shipped schema, every SHA-256 and safe relative paths. For a results folder it checks every run that way, plus run ids against their folder names, duplicate run ids and that `index.json` matches the index derived from `runs/`. It exits 1 and lists each problem when the folder does not conform.
+
+In Python tests:
+
+```python
+from livingproof_results import BAD_FIXTURES, assert_conforms, copy_golden, make_bad_fixture
+
+golden = copy_golden(tmp_path / "golden")  # the shipped golden results folder
+assert_conforms(golden)  # pytest helper, raises AssertionError
+bad = make_bad_fixture("tampered-hash", tmp_path / "bad")
+```
+
+`BAD_FIXTURES` maps each defect (tampered hash, missing file, `..`, absolute path, symlink escape, symlinked artifact, unlisted file, unlisted symlink, duplicate artifact ids, duplicate run ids, run id that does not match its folder, schema violation, stale index) to the error the check reports. Bad fixtures are made from the golden folder at run time, because a wheel cannot carry a symlink; the symlink fixtures raise a clear `OSError` where symlinks cannot be created, such as Windows without the symlink privilege.
+
+A symlink on any listed artifact path, or on any folder above it inside the run, is refused even when it points inside the run, so copying, uploading or serving a listed path never follows a link. Every entry under `runs/` must be a run folder. Other entries at the results folder root are allowed and not checked, so tools such as assemble can keep their own files beside `runs/`.
+
 ## Relationships
 
 [Living Proof](https://github.com/Living-Proof-Labs/livingproof) coordinates writes. [Reporter](https://github.com/Living-Proof-Labs/livingproof-reporter) reads results. [GitHub Actions storage](https://github.com/Living-Proof-Labs/livingproof-results-github-actions) implements the same contract.
@@ -69,7 +93,7 @@ sequenceDiagram
 
 ## Design decisions
 
-These were agreed in discussion on 2026-12-07. They are the intended design. None of it is built yet.
+These were agreed in discussion on 2026-12-07. They are the intended design; the parts this repository owns are built, as the status line says.
 
 - **The results folder is the interface.** It will also be the default store, using only the filesystem: `runs/<id>/run.json` with that run's evidence files beside it, plus an `index.json` derived from the runs. Results code will build and rebuild `index.json` from `runs/`, and both pull and assemble will call it. Because the index can be rebuilt at any time, it will never be the source of truth.
 - **Each run will have a UUIDv7 id.** UUIDv7 ids are ordered by time, so runs will sort without a lookup. A run file will say what ran and its provenance, but never where it is stored. The results tool will turn the id into a location.

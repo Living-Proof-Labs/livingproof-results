@@ -7,7 +7,7 @@ from typing import Any
 
 import click
 
-from livingproof_results import __version__, store
+from livingproof_results import __version__, conformance, store
 from livingproof_results.run import RunVerificationError, schema_text, verify_run
 
 
@@ -86,7 +86,24 @@ def schema_command() -> None:
 @click.argument("folder", type=click.Path(path_type=Path, file_okay=False))
 @click.option("--json", "as_json", is_flag=True, help="Output result as JSON.")
 def verify_command(folder: Path, as_json: bool) -> None:
-    """Verify a run folder: schema, safe relative paths and every SHA-256."""
+    """Verify a run folder or a whole results folder against the run.json contract.
+
+    A run folder (it holds run.json) is checked against the shipped schema, safe relative
+    paths and every SHA-256. A results folder (runs/ and index.json) checks every run that
+    way, plus run ids against their folders, duplicate ids and the derived index.json.
+    """
+    if conformance.is_results_folder(folder):
+        problems = conformance.conformance_problems(folder)
+        if problems:
+            raise click.ClickException("\n".join([f"{folder} failed conformance:", *problems]))
+        run_ids = conformance.run_ids(folder)
+        if as_json:
+            payload = {"folder": str(folder), "ok": True, "runs": run_ids}
+            click.echo(json.dumps(payload, indent=2))
+        else:
+            for run_id in run_ids:
+                click.echo(run_id)
+        return
     try:
         run = verify_run(folder)
     except _ERRORS as exc:

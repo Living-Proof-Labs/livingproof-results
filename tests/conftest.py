@@ -3,12 +3,12 @@ from pathlib import Path
 
 import pytest
 
-from livingproof_results import RunWriter
+from livingproof_results import GOLDEN_RUN_ID, RunWriter
 
 ROOT = Path(__file__).resolve().parents[1]
-FIXTURE_STORE = ROOT / "fixtures" / "local"
-GOLDEN_RUN_ID = "0193a8f0-0000-7000-8000-000000000001"
-GOLDEN_RUN = FIXTURE_STORE / "runs" / GOLDEN_RUN_ID
+# The golden results folder that ships in the package (read-only in tests; copy before editing).
+GOLDEN_STORE = ROOT / "src" / "livingproof_results" / "golden"
+GOLDEN_RUN = GOLDEN_STORE / "runs" / GOLDEN_RUN_ID
 
 
 def build_run(base: Path, *, name: str = "run", run_id: str | None = None) -> Path:

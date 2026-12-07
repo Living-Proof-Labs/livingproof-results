@@ -103,10 +103,17 @@ def media_type_for(path: str | Path) -> str:
     return guessed or DEFAULT_MEDIA_TYPE
 
 
-def sha256_file(path: Path) -> str:
-    """Return the hex SHA-256 of a file's bytes."""
+def sha256_file(path: Path, *, follow_symlinks: bool = True) -> str:
+    """Return the hex SHA-256 of a file's bytes.
+
+    With ``follow_symlinks=False`` the final path component is opened with ``O_NOFOLLOW``
+    where the platform has it, so a file swapped for a link after checking is refused.
+    """
     digest = hashlib.sha256()
-    with path.open("rb") as handle:
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0)
+    if not follow_symlinks:
+        flags |= getattr(os, "O_NOFOLLOW", 0)
+    with os.fdopen(os.open(path, flags), "rb") as handle:
         for chunk in iter(lambda: handle.read(1 << 20), b""):
             digest.update(chunk)
     return digest.hexdigest()
@@ -141,7 +148,12 @@ def check_relative_path(relative: str) -> PurePosixPath:
 
 
 def resolve_in_folder(folder: Path, relative: str) -> Path:
-    """Return ``folder/relative`` after refusing unsafe paths and symlink escapes."""
+    """Return ``folder/relative`` after refusing unsafe paths, symlink escapes and symlinks.
+
+    A symlink anywhere on the path (the file or any of its parent folders inside the run
+    folder) is refused even when it points inside the run folder, so copying, uploading
+    or serving a listed path never follows a link.
+    """
     rel = check_relative_path(relative)
     target = folder.joinpath(*rel.parts)
     root = folder.resolve()
@@ -149,6 +161,12 @@ def resolve_in_folder(folder: Path, relative: str) -> Path:
         target.resolve().relative_to(root)
     except ValueError as exc:
         raise ValueError(f"Run path {relative!r} escapes the run folder.") from exc
+    current = folder
+    for part in rel.parts:
+        current = current / part
+        if current.is_symlink():
+            linked = current.relative_to(folder).as_posix()
+            raise ValueError(f"Run path {relative!r} is a symlink at {linked!r}.")
     return target
 
 
@@ -450,7 +468,11 @@ def verify_manifest(folder: Path, manifest: Any) -> list[str]:
             problems.append(f"artifacts/{index}: missing file {relative!r}")
             continue
         expected = entry.get("sha256")
-        actual = sha256_file(target)
+        try:
+            actual = sha256_file(target, follow_symlinks=False)
+        except OSError as exc:
+            problems.append(f"artifacts/{index}: cannot read {relative!r}: {exc}")
+            continue
         if expected != actual:
             problems.append(
                 f"artifacts/{index}: sha256 mismatch for {relative!r}: "

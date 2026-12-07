@@ -1,0 +1,177 @@
+# SPDX-License-Identifier: Apache-2.0
+import json
+import shutil
+
+import pytest
+from click.testing import CliRunner
+
+from livingproof_results import (
+    BAD_FIXTURES,
+    GOLDEN_RUN_ID,
+    ConformanceError,
+    RunWriter,
+    assert_conforms,
+    check_conformance,
+    conformance_problems,
+    copy_golden,
+    golden_run,
+    is_results_folder,
+    make_bad_fixture,
+    open_run,
+    run_ids,
+)
+from livingproof_results.cli import results
+from livingproof_results.run import RUN_FILE
+from livingproof_results.store import rebuild_index
+
+# The defects issue 18 names; each must have a bad fixture.
+REQUIRED_DEFECTS = {
+    "tampered-hash",
+    "missing-file",
+    "dot-dot-path",
+    "absolute-path",
+    "symlink-escape",
+    "duplicate-artifact-ids",
+    "schema-violation",
+    # Added in review: each rule gets a conformance-level fixture of its own.
+    "run-id-mismatch",
+    "unlisted-file",
+    "unlisted-symlink",
+    "symlinked-artifact",
+}
+
+
+def _invoke(*args):
+    return CliRunner().invoke(results, list(args), catch_exceptions=False)
+
+
+@pytest.fixture
+def golden(tmp_path):
+    return copy_golden(tmp_path / "golden")
+
+
+def test_golden_results_folder_and_its_run_conform(golden):
+    assert is_results_folder(golden) and not is_results_folder(golden_run(golden))
+    assert run_ids(golden) == [GOLDEN_RUN_ID]
+    assert conformance_problems(golden) == []
+    assert conformance_problems(golden_run(golden)) == []
+    assert check_conformance(golden) == golden
+    assert_conforms(golden)
+    assert_conforms(golden_run(golden))
+
+
+def test_golden_run_holds_evaluator_result_evidence_media_and_unknown_role(golden):
+    run = open_run(golden_run(golden))
+    assert run.id == GOLDEN_RUN_ID
+    roles = {artifact.role for artifact in run.artifacts}
+    assert {"evaluator-result", "evidence-manifest", "image"} <= roles
+    known = {"evaluator-result", "evidence-manifest", "image", "video", "log", "file"}
+    assert roles - known, "the golden run needs one file with a role no consumer knows"
+    (evaluator,) = run.manifest["evaluators"]
+    assert evaluator["artifacts"] == [a.id for a in run.find(role="evaluator-result")]
+
+
+def test_golden_matches_what_the_writer_and_index_rebuild_produce(golden, tmp_path):
+    original = open_run(golden_run(golden))
+    rebuilt_store = tmp_path / "rebuilt"
+    writer = RunWriter(rebuilt_store / "runs" / original.id, run_id=original.id)
+    by_id = {}
+    for artifact in original.artifacts:
+        by_id[artifact.id] = writer.add_file(
+            original.path(artifact),
+            artifact.role,
+            evaluator=artifact.evaluator,
+            trial=artifact.trial,
+        )
+    for entry in original.manifest["evaluators"]:
+        writer.add_evaluator(
+            entry["id"],
+            version=entry["version"],
+            grading=entry.get("grading"),
+            verdict=entry["verdict"],
+            result_format=entry.get("result_format"),
+            artifacts=[by_id[ref] for ref in entry["artifacts"]],
+        )
+    manifest = original.manifest
+    writer.finish(
+        trial=manifest["trial"],
+        verdict=manifest["verdict"],
+        started_at=manifest["started_at"],
+        provenance=manifest["provenance"],
+    )
+    rebuild_index(rebuilt_store)
+    rebuilt_run = rebuilt_store / "runs" / original.id / RUN_FILE
+    assert rebuilt_run.read_bytes() == (golden_run(golden) / RUN_FILE).read_bytes()
+    assert (rebuilt_store / "index.json").read_bytes() == (golden / "index.json").read_bytes()
+
+
+def test_bad_fixtures_cover_every_defect_the_issue_names():
+    assert REQUIRED_DEFECTS <= set(BAD_FIXTURES)
+
+
+@pytest.mark.parametrize("name", sorted(BAD_FIXTURES))
+def test_each_bad_fixture_fails_with_its_specific_error(tmp_path, name):
+    folder = make_bad_fixture(name, tmp_path / name)
+    expected = BAD_FIXTURES[name]
+    problems = conformance_problems(folder)
+    assert any(expected in problem for problem in problems), problems
+    with pytest.raises(ConformanceError) as info:
+        check_conformance(folder)
+    assert info.value.problems == problems
+    with pytest.raises(AssertionError, match="does not conform"):
+        assert_conforms(folder)
+    # Only the defect was introduced: the untouched golden copy still conforms.
+    assert conformance_problems(copy_golden(tmp_path / "clean")) == []
+
+
+def test_unknown_bad_fixture_name_is_refused(tmp_path):
+    with pytest.raises(KeyError, match="Unknown bad fixture"):
+        make_bad_fixture("no-such-defect", tmp_path / "x")
+
+
+def test_cli_verify_accepts_the_golden_results_folder(golden):
+    result = _invoke("verify", str(golden))
+    assert result.exit_code == 0, result.output
+    assert result.output.splitlines() == [GOLDEN_RUN_ID]
+    payload = json.loads(_invoke("verify", str(golden), "--json").output)
+    assert payload == {"folder": str(golden), "ok": True, "runs": [GOLDEN_RUN_ID]}
+
+
+@pytest.mark.parametrize("name", sorted(BAD_FIXTURES))
+def test_cli_verify_fails_each_bad_fixture_with_its_error(tmp_path, name):
+    folder = make_bad_fixture(name, tmp_path / name)
+    result = _invoke("verify", str(folder))
+    assert result.exit_code == 1
+    assert "failed conformance" in result.output
+    assert BAD_FIXTURES[name] in result.output
+
+
+def test_results_folder_without_index_or_with_stray_entries_fails(golden):
+    (golden / "index.json").unlink()
+    assert "index.json must be a regular file" in conformance_problems(golden)
+    rebuild_index(golden)
+    (golden / "runs" / "notes.txt").write_text("x", encoding="utf-8")
+    shutil.copytree(golden_run(golden), golden / "runs" / ".incoming-abc")
+    problems = conformance_problems(golden)
+    assert "runs/notes.txt: must be a run folder, not a file or symlink" in problems
+    assert "runs/.incoming-abc: folder name is not a valid run id" in problems
+
+
+def test_stray_entries_at_the_results_root_are_allowed(golden):
+    (golden / "notes.txt").write_text("assemble output", encoding="utf-8")
+    (golden / "viewer").mkdir()
+    assert conformance_problems(golden) == []
+
+
+def test_folder_that_is_neither_run_nor_results_folder_fails(tmp_path):
+    (problem,) = conformance_problems(tmp_path)
+    assert "neither a run folder" in problem
+
+
+def test_symlink_fixtures_fail_clearly_where_symlinks_cannot_be_made(tmp_path, monkeypatch):
+    def refuse(*args, **kwargs):
+        raise OSError("symlinks are not permitted")
+
+    monkeypatch.setattr("livingproof_results.conformance.os.symlink", refuse)
+    with pytest.raises(OSError, match="cannot create symlinks"):
+        make_bad_fixture("symlink-escape", tmp_path / "x")
