@@ -251,8 +251,12 @@ def index_entry(store_dir: Path, run_id: str) -> dict[str, Any]:
     return entry
 
 
-def rebuild_index(store_dir: Path) -> Path:
-    """Rebuild derived ``<store_dir>/index.json`` from the ``runs/<id>/run.json`` files alone."""
+def derived_index(store_dir: Path) -> dict[str, Any]:
+    """Return the ``index.json`` object derived from the ``runs/<id>/run.json`` files alone.
+
+    Nothing is written. Runs whose ``run.json`` cannot be read are left out with a
+    :class:`CorruptRunWarning`.
+    """
     entries: list[dict[str, Any]] = []
     for run_id in _all_run_ids(store_dir):
         try:
@@ -261,10 +265,16 @@ def rebuild_index(store_dir: Path) -> Path:
             warnings.warn(
                 f"Skipping run {run_id!r} in the index: unreadable run.json ({exc}).",
                 CorruptRunWarning,
-                stacklevel=2,
+                stacklevel=3,
             )
+    return {"runs": entries}
+
+
+def rebuild_index(store_dir: Path) -> Path:
+    """Rebuild derived ``<store_dir>/index.json`` from the ``runs/<id>/run.json`` files alone."""
+    index = derived_index(store_dir)
     target = index_path(store_dir)
-    _atomic_write_text(target, json.dumps({"runs": entries}, indent=2) + "\n")
+    _atomic_write_text(target, json.dumps(index, indent=2) + "\n")
     return target
 
 

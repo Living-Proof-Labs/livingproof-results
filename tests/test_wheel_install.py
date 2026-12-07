@@ -11,8 +11,10 @@ from packaging.requirements import Requirement
 from packaging.version import Version
 
 from conftest import FIXTURE_STORE, GOLDEN_RUN, GOLDEN_RUN_ID, ROOT
+from livingproof_results import GOLDEN_RUN_ID as GOLDEN_RUN_ID_PACKAGED
 
 SCHEMA_MEMBER = "livingproof_results/schema/run.schema.json"
+GOLDEN_MEMBER = "livingproof_results/golden"
 
 CLEAN_WHEEL_PROBE = """
 import json, sys
@@ -31,6 +33,27 @@ print(json.dumps({
     "verified": verify_run(golden).id,
     "commands": sorted(f"{ep.name}={ep.value}" for ep in entry_points(group="livingproof.commands")),
     "capability": sorted(ep.name for ep in entry_points(group="livingproof.capability.commands")),
+}))
+"""
+
+# Runs the shipped golden folder and every shipped bad fixture from the installed package.
+CONFORMANCE_PROBE = """
+import json, sys
+from pathlib import Path
+import livingproof_results
+from livingproof_results import BAD_FIXTURES, conformance_problems, copy_golden, make_bad_fixture
+
+work = Path(sys.argv[1])
+golden = copy_golden(work / "golden")
+bad = {}
+for name, expected in BAD_FIXTURES.items():
+    problems = conformance_problems(make_bad_fixture(name, work / name))
+    bad[name] = any(expected in problem for problem in problems)
+print(json.dumps({
+    "package": livingproof_results.__file__,
+    "golden": str(golden),
+    "golden_problems": conformance_problems(golden),
+    "bad": bad,
 }))
 """
 
@@ -75,6 +98,13 @@ def test_clean_wheel_install_at_every_floor_ships_schema_entry_point_and_cli(tmp
         shipped = archive.read(SCHEMA_MEMBER)
     assert shipped == (ROOT / "src" / SCHEMA_MEMBER).read_bytes()
     json.loads(shipped)
+    golden_source = ROOT / "src" / GOLDEN_MEMBER
+    golden_files = sorted(p for p in golden_source.rglob("*") if p.is_file())
+    assert golden_files
+    with zipfile.ZipFile(wheel) as archive:
+        for path in golden_files:
+            member = f"{GOLDEN_MEMBER}/{path.relative_to(golden_source).as_posix()}"
+            assert archive.read(member) == path.read_bytes(), member
 
     venv_dir = tmp_path / "venv"
     subprocess.run(["uv", "venv", "--python", sys.executable, str(venv_dir)], check=True)
@@ -149,3 +179,28 @@ def test_clean_wheel_install_at_every_floor_ships_schema_entry_point_and_cli(tmp
     cli("load", GOLDEN_RUN_ID, "--store", str(work_store), "--dest", str(loaded))
     assert (loaded / "run.json").read_bytes() == (GOLDEN_RUN / "run.json").read_bytes()
     assert json.loads(cli("schema")) == json.loads(shipped)
+
+    conformance_work = tmp_path / "conformance"
+    conformance_work.mkdir()
+    probe = subprocess.run(
+        [str(python), "-I", "-c", CONFORMANCE_PROBE, str(conformance_work)],
+        capture_output=True,
+        text=True,
+        check=False,
+        cwd=tmp_path,
+    )
+    assert probe.returncode == 0, probe.stderr
+    report = json.loads(probe.stdout)
+    assert Path(report["package"]).is_relative_to(venv_dir)
+    assert report["golden_problems"] == []
+    assert report["bad"] and all(report["bad"].values()), report["bad"]
+    golden_copy = report["golden"]
+    assert cli("verify", golden_copy).splitlines() == [GOLDEN_RUN_ID_PACKAGED]
+    tampered = subprocess.run(
+        [str(cli_bin), "verify", str(conformance_work / "tampered-hash")],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert tampered.returncode == 1
+    assert "sha256 mismatch" in tampered.stderr

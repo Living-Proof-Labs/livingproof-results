@@ -8,6 +8,16 @@ try:
 except PackageNotFoundError:
     __version__ = "0.1.dev0"
 
+from livingproof_results.conformance import (
+    BAD_FIXTURES,
+    GOLDEN_RUN_ID,
+    ConformanceError,
+    assert_conforms,
+    check_conformance,
+    conformance_problems,
+    copy_golden,
+    make_bad_fixture,
+)
 from livingproof_results.run import (
     RUN_FORMAT,
     Artifact,
@@ -33,10 +43,13 @@ from livingproof_results.store import (
 )
 
 __all__ = [
+    "BAD_FIXTURES",
     "DEFAULT_PAGE_LIMIT",
+    "GOLDEN_RUN_ID",
     "MAX_PAGE_LIMIT",
     "RUN_FORMAT",
     "Artifact",
+    "ConformanceError",
     "CorruptRunWarning",
     "Page",
     "Run",
@@ -44,9 +57,14 @@ __all__ = [
     "RunWriter",
     "StoreUnavailableError",
     "__version__",
+    "assert_conforms",
+    "check_conformance",
+    "conformance_problems",
+    "copy_golden",
     "list_runs",
     "load_run",
     "load_schema",
+    "make_bad_fixture",
     "open_run",
     "open_stored_run",
     "rebuild_index",

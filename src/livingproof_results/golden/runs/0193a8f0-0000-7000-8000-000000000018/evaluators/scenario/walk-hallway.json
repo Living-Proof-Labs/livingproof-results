@@ -1,0 +1,9 @@
+{
+  "format": "livingproof-scenario-result/1.0.0",
+  "evaluator": {
+    "id": "scenario",
+    "version": "1.0.0"
+  },
+  "trial": "walk-hallway",
+  "verdict": "PASS"
+}
