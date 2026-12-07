@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Canonical local results folder layout (`runs/<id>.json` and derived `index.json`)."""
+"""Canonical local results folder layout (`runs/<id>/run.json` and derived `index.json`)."""
 
 import json
 import os
 import re
+import shutil
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -107,7 +108,9 @@ def _all_run_ids(store_dir: Path) -> list[str]:
     if not runs_dir.is_dir():
         return []
     return sorted(
-        path.stem for path in runs_dir.iterdir() if path.is_file() and path.suffix == ".json"
+        entry.name
+        for entry in runs_dir.iterdir()
+        if entry.is_dir() and (entry / "run.json").is_file()
     )
 
 
@@ -119,17 +122,23 @@ def init_store(store_dir: Path) -> Path:
     return store_dir
 
 
-def run_path(store_dir: Path, run_id: str, *, must_exist: bool = False) -> Path:
-    """Return ``<store_dir>/runs/<id>.json`` for a validated ``run_id``."""
+def run_dir(store_dir: Path, run_id: str, *, must_exist: bool = False) -> Path:
+    """Return ``<store_dir>/runs/<id>`` for a validated ``run_id``."""
     safe_id = validate_run_id(run_id)
-    path = _runs_dir(store_dir) / f"{safe_id}.json"
-    if must_exist and not path.is_file():
+    folder = _runs_dir(store_dir) / safe_id
+    if must_exist and not (folder.is_dir() and (folder / "run.json").is_file()):
         raise FileNotFoundError(f"Run {safe_id!r} was not found in {store_dir / 'runs'}.")
-    return path
+    return folder
+
+
+def run_path(store_dir: Path, run_id: str, *, must_exist: bool = False) -> Path:
+    """Return ``<store_dir>/runs/<id>/run.json`` for a validated ``run_id``."""
+    folder = run_dir(store_dir, run_id, must_exist=must_exist)
+    return folder / "run.json"
 
 
 def run_exists(store_dir: Path, run_id: str) -> bool:
-    """Return ``True`` if ``<store_dir>/runs/<id>.json`` exists."""
+    """Return ``True`` if ``<store_dir>/runs/<id>/run.json`` exists."""
     return run_path(store_dir, run_id).is_file()
 
 
@@ -139,7 +148,7 @@ def list_runs_page(
     limit: int = DEFAULT_PAGE_LIMIT,
     offset: int = 0,
 ) -> Page[str]:
-    """Return a paginated slice of sorted run IDs from ``<store_dir>/runs/*.json``."""
+    """Return a paginated slice of sorted run IDs from ``<store_dir>/runs/<id>/run.json``."""
     valid_limit, valid_offset = validate_pagination(limit, offset)
     all_ids = _all_run_ids(store_dir)
     items = all_ids[valid_offset : valid_offset + valid_limit]
@@ -157,12 +166,12 @@ def list_runs(
     limit: int = DEFAULT_PAGE_LIMIT,
     offset: int = 0,
 ) -> list[str]:
-    """Return sorted run IDs present in ``<store_dir>/runs/*.json`` (paginated)."""
+    """Return sorted run IDs present in ``<store_dir>/runs/<id>/run.json`` (paginated)."""
     return list_runs_page(store_dir, limit=limit, offset=offset).items
 
 
 def load_run(store_dir: Path, run_id: str) -> dict[str, Any]:
-    """Load and parse one stored run JSON by ID from ``<store_dir>/runs/<id>.json``."""
+    """Load and parse one stored run JSON by ID from ``<store_dir>/runs/<id>/run.json``."""
     path = run_path(store_dir, run_id, must_exist=True)
     return _load_json_object(path)
 
@@ -173,12 +182,12 @@ def index_path(store_dir: Path) -> Path:
 
 
 def rebuild_index(store_dir: Path) -> Path:
-    """Rebuild derived ``<store_dir>/index.json`` from all ``<store_dir>/runs/*.json``."""
+    """Rebuild derived ``<store_dir>/index.json`` from all ``<store_dir>/runs/<id>/run.json``."""
     runs_dir = _runs_dir(store_dir)
     entries: list[dict[str, Any]] = []
     if runs_dir.is_dir():
         for run_id in _all_run_ids(store_dir):
-            payload = _load_json_object(runs_dir / f"{run_id}.json")
+            payload = _load_json_object(runs_dir / run_id / "run.json")
             entry: dict[str, Any] = {"id": payload.get("id", run_id)}
             for key in INDEX_SUMMARY_KEYS:
                 if key in payload:
@@ -230,20 +239,20 @@ def list_index_page(
 
 
 def save_run(store_dir: Path, run_id: str, payload: dict[str, Any]) -> Path:
-    """Write ``<store_dir>/runs/<id>.json`` and rebuild ``<store_dir>/index.json``."""
+    """Write ``<store_dir>/runs/<id>/run.json`` and rebuild ``<store_dir>/index.json``."""
     if not isinstance(payload, dict):
         raise TypeError("Run payload must be a JSON object.")
     safe_id = validate_run_id(run_id)
-    runs_dir = store_dir / "runs"
-    runs_dir.mkdir(parents=True, exist_ok=True)
-    target = runs_dir / f"{safe_id}.json"
+    folder = store_dir / "runs" / safe_id
+    folder.mkdir(parents=True, exist_ok=True)
+    target = folder / "run.json"
     _atomic_write_text(target, json.dumps(payload, indent=2) + "\n")
     rebuild_index(store_dir)
     return target
 
 
 def delete_run(store_dir: Path, run_id: str) -> None:
-    """Delete ``<store_dir>/runs/<id>.json`` and rebuild ``<store_dir>/index.json``."""
-    target = run_path(store_dir, run_id, must_exist=True)
-    target.unlink()
+    """Delete ``<store_dir>/runs/<id>/`` and rebuild ``<store_dir>/index.json``."""
+    folder = run_dir(store_dir, run_id, must_exist=True)
+    shutil.rmtree(folder)
     rebuild_index(store_dir)

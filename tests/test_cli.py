@@ -107,7 +107,9 @@ def test_list_pagination_and_json_output(tmp_path):
     init_res = runner.invoke(results, ["init", "--store", str(store_dir)])
     assert init_res.exit_code == 0, init_res.output
     for i in range(25):
-        (store_dir / "runs" / f"run-{i:02d}.json").write_text("{}", encoding="utf-8")
+        run_dir = store_dir / "runs" / f"run-{i:02d}"
+        run_dir.mkdir()
+        (run_dir / "run.json").write_text("{}", encoding="utf-8")
 
     default_res = runner.invoke(results, ["list", "--store", str(store_dir), "--json"])
     assert default_res.exit_code == 0, default_res.output
@@ -152,7 +154,11 @@ def test_path_and_delete_commands(tmp_path):
 
     run_path_res = runner.invoke(results, ["path", "r1", "--store", str(store_dir)])
     assert run_path_res.exit_code == 0
-    assert Path(run_path_res.output.strip()).is_file()
+    assert Path(run_path_res.output.strip()) == store_dir / "runs" / "r1" / "run.json"
+
+    run_dir_res = runner.invoke(results, ["path", "r1", "--dir", "--store", str(store_dir)])
+    assert run_dir_res.exit_code == 0
+    assert Path(run_dir_res.output.strip()) == store_dir / "runs" / "r1"
 
     del_res = runner.invoke(results, ["delete", "r1", "--store", str(store_dir), "--json"])
     assert del_res.exit_code == 0
@@ -166,8 +172,8 @@ def test_path_and_delete_commands(tmp_path):
 def test_index_path_rebuild_and_show(tmp_path):
     runner = CliRunner()
     store_dir = tmp_path / "store"
-    (store_dir / "runs").mkdir(parents=True)
-    (store_dir / "runs" / "r1.json").write_text(
+    (store_dir / "runs" / "r1").mkdir(parents=True)
+    (store_dir / "runs" / "r1" / "run.json").write_text(
         json.dumps({"id": "r1", "outcome": "PASS"}),
         encoding="utf-8",
     )
@@ -181,7 +187,8 @@ def test_index_path_rebuild_and_show(tmp_path):
     }
 
     # Add a second run directly on disk and rebuild
-    (store_dir / "runs" / "r2.json").write_text(
+    (store_dir / "runs" / "r2").mkdir(parents=True)
+    (store_dir / "runs" / "r2" / "run.json").write_text(
         json.dumps({"id": "r2", "outcome": "FAIL"}),
         encoding="utf-8",
     )

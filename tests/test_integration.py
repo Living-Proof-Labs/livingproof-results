@@ -130,8 +130,10 @@ def test_end_to_end_cli_lifecycle_and_non_cli_consumer(tmp_path):
     assert len(updated_index["runs"]) == total_runs - 1
     assert all(entry["id"] != "run-001" for entry in updated_index["runs"])
 
-    # External file drop into runs/ followed by `index rebuild`
-    (store_dir / "runs" / "external-run.json").write_text(
+    # External file drop into runs/<id>/run.json followed by `index rebuild`
+    ext_dir = store_dir / "runs" / "external-run"
+    ext_dir.mkdir(parents=True)
+    (ext_dir / "run.json").write_text(
         json.dumps({"external": True}),
         encoding="utf-8",
     )

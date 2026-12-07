@@ -15,7 +15,8 @@ def test_save_run_writes_file_and_rebuilds_index(tmp_path):
         "outcome": "FAIL",
     }
     written = store.save_run(tmp_path, run_id, payload)
-    assert written == tmp_path / "runs" / f"{run_id}.json"
+    assert written == tmp_path / "runs" / run_id / "run.json"
+    assert store.run_dir(tmp_path, run_id, must_exist=True) == tmp_path / "runs" / run_id
     assert store.list_runs(tmp_path) == [run_id]
     assert store.load_run(tmp_path, run_id) == payload
 
@@ -48,7 +49,8 @@ def test_list_runs_pagination_and_full_index_rebuild(tmp_path):
     runs_dir = tmp_path / "runs"
     for i in range(105):
         run_id = f"run-{i:03d}"
-        (runs_dir / f"{run_id}.json").write_text(
+        (runs_dir / run_id).mkdir(parents=True)
+        (runs_dir / run_id / "run.json").write_text(
             json.dumps({"id": run_id, "seq": i}),
             encoding="utf-8",
         )
@@ -128,11 +130,13 @@ def test_load_index_without_rebuild_raises_when_missing(tmp_path):
 
 def test_delete_run_and_run_exists(tmp_path):
     store.save_run(tmp_path, "run-del", {"ok": True})
+    (store.run_dir(tmp_path, "run-del") / "evidence.log").write_text("log", encoding="utf-8")
     assert store.run_exists(tmp_path, "run-del") is True
     assert store.run_path(tmp_path, "run-del", must_exist=True).is_file()
 
     store.delete_run(tmp_path, "run-del")
     assert store.run_exists(tmp_path, "run-del") is False
+    assert not store.run_dir(tmp_path, "run-del").exists()
     assert store.list_runs(tmp_path) == []
     assert store.load_index(tmp_path) == {"runs": []}
 
@@ -147,6 +151,7 @@ def test_save_run_rejects_non_object_payload(tmp_path):
 
 def test_load_run_rejects_non_object_json(tmp_path):
     store.init_store(tmp_path)
-    (tmp_path / "runs" / "arr.json").write_text("[1, 2, 3]", encoding="utf-8")
+    (tmp_path / "runs" / "arr").mkdir()
+    (tmp_path / "runs" / "arr" / "run.json").write_text("[1, 2, 3]", encoding="utf-8")
     with pytest.raises(TypeError, match="Expected a JSON object"):
         store.load_run(tmp_path, "arr")

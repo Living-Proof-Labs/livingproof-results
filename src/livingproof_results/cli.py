@@ -171,11 +171,19 @@ def delete_command(run_id: str, store_dir: Path, as_json: bool) -> None:
 @results.command("path")
 @click.argument("run_id", required=False)
 @_store_option()
-def path_command(run_id: str | None, store_dir: Path) -> None:
-    """Print the path to a stored run file, or the store folder if omitted."""
+@click.option(
+    "--dir",
+    "as_dir",
+    is_flag=True,
+    help="Print the run folder (<store>/runs/<id>) instead of run.json.",
+)
+def path_command(run_id: str | None, store_dir: Path, as_dir: bool) -> None:
+    """Print the path to a stored run.json (or folder with --dir), or the store folder."""
     try:
         if run_id is None:
             target = store.index_path(store_dir).parent
+        elif as_dir:
+            target = store.run_dir(store_dir, run_id, must_exist=True)
         else:
             target = store.run_path(store_dir, run_id, must_exist=True)
     except (FileNotFoundError, ValueError) as exc:
@@ -203,7 +211,7 @@ def index_path_command(store_dir: Path) -> None:
 @_store_option()
 @click.option("--json", "as_json", is_flag=True, help="Output result as JSON.")
 def index_rebuild_command(store_dir: Path, as_json: bool) -> None:
-    """Rebuild index.json from all run files in runs/."""
+    """Rebuild index.json from all runs/<id>/run.json files."""
     try:
         target = store.rebuild_index(store_dir)
         data = store.load_index(store_dir, rebuild_if_missing=False)
