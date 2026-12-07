@@ -12,13 +12,13 @@ Python storage interface, versioned JSON schemas and files.
 
 ## Role in Living Proof
 
-Results will file runs where they belong. The verifier will write a run JSON wherever it is told. Results will place that file in the results folder, build `index.json` from `runs/`, and define how every other store copies runs in and out. Everything downstream, including assembly, the viewer and the Actions, will read only the folder.
+Results will file runs where they belong. The verifier will write a run folder wherever it is told: a `run.json` plus that run's evidence files, such as video, MCAP recordings and logs. Results will place that folder in the results folder under `runs/<id>/`, build `index.json` from `runs/`, and define how every other store copies runs in and out. Everything downstream, including assembly, the viewer and the Actions, will read only the folder.
 
 ```mermaid
 flowchart LR
-    V["Verifier<br/>runs a trial"] -->|writes| J["Run JSON<br/>one file per run"]
+    V["Verifier<br/>runs a trial"] -->|writes| J["Run folder<br/>run.json and evidence"]
     J -->|files| R["Results tool"]
-    R -->|"runs/id.json"| F[("Results folder")]
+    R -->|"runs/id/"| F[("Results folder")]
     F <-->|"push and pull"| A["Store adapters<br/>such as GitHub artifacts"]
     F -->|copied by| S["Assemble<br/>one static directory"]
     W["Viewer and<br/>evaluator views"] -->|copied by| S
@@ -31,10 +31,10 @@ flowchart LR
 
 ## Contracts
 
-- **Folder layout** (to own): a versioned JSON Schema for the folder, with one `runs/<id>.json` per run and a derived `index.json`.
-- **Index** (to own): a versioned JSON Schema that lists runs. Results code will write and rebuild `index.json` from `runs/`, and it will never be stored as the only copy. Pull and assemble will both call that code.
-- **Store adapter** (to own): a Python interface with two jobs, `push` and `pull`, keyed by run id. Results will ship a conformance test: pull into an empty folder, and the result must validate against the folder-layout schema.
-- **Run result** (to consume): a run file will carry its UUIDv7 `id`. Which package owns the full run-result schema is still an open question.
+- **Folder layout** (to own): a versioned JSON Schema for the folder, with one `runs/<id>/` folder per run and a derived `index.json`. Each run folder will hold `run.json` and that run's evidence files.
+- **Index** (to own): a versioned JSON Schema that lists runs. Results code will write and rebuild `index.json` from `runs/`, and it will never be stored as the only copy. Pull and assemble will both call that code. The index will stay small: per-run summaries and optionally a thumbnail path, never the media itself.
+- **Store adapter** (to own): a Python interface with two jobs, `push` and `pull`, keyed by run id. Each job will move a whole run folder, `run.json` and its artifacts together. Results will ship a conformance test: pull into an empty folder, and the result must validate against the folder-layout schema, with every artifact listed in each `run.json` present and matching its SHA-256.
+- **Run result** (to consume): `run.json` will carry its UUIDv7 `id` and an artifact list. Each artifact entry will give its path relative to the run folder, its SHA-256 and its media type. The run-result schema will own that artifact list, and the verifier will write it. Results will consume that schema and check the artifacts against it.
 
 Schemas will ship inside the versioned Python package, so consumers will pin a contract version the same way they pin code.
 
@@ -44,10 +44,10 @@ Schemas will ship inside the versioned Python package, so consumers will pin a c
 
 In the planned design:
 
-- [Verifier](https://github.com/Living-Proof-Labs/livingproof-verifier) will produce the run files that Results files. Verifier will have no storage code.
+- [Verifier](https://github.com/Living-Proof-Labs/livingproof-verifier) will produce the run folders that Results files, including `run.json` and its artifact list. Verifier will have no storage code.
 - [GitHub Actions storage](https://github.com/Living-Proof-Labs/livingproof-results-github-actions) will be the first adapter and will implement the same push and pull contract. GitLab, Firestore and enterprise stores would follow the same pattern.
-- [Reporter](https://github.com/Living-Proof-Labs/livingproof-reporter) will read the folder and `index.json`. It will never read a remote store directly.
-- [Living Proof](https://github.com/Living-Proof-Labs/livingproof) will be the coordinator. It will discover this package's command through the `livingproof.capability.commands` Python entry point ([plugin docs](https://github.com/Living-Proof-Labs/livingproof/blob/main/docs/plugins.md)), once this repo's #1 adds it. It will run the steps in order and refuse contract versions that don't match. This package will never import the umbrella CLI, and CI workflows will call the same commands.
+- [Reporter](https://github.com/Living-Proof-Labs/livingproof-reporter) will read the folder and `index.json`. It will reach each run's evidence, such as video, through the relative artifact paths in `run.json`. It will never read a remote store directly.
+- [Living Proof](https://github.com/Living-Proof-Labs/livingproof) will be the coordinator. It will discover this package's command through the `livingproof.capability.commands` Python entry point ([plugin docs](https://github.com/Living-Proof-Labs/livingproof/blob/main/docs/plugins.md)), once this repo's #1 adds it. The `capability` group is gone, so plugins mount at the root under their tool name, the same way livingproof-verifier's `verifier` entry becomes `livingproof verifier`. This package's command will be `livingproof results`. It will run the steps in order and refuse contract versions that don't match. This package will never import the umbrella CLI, and CI workflows will call the same commands.
 
 ### Push and pull
 
@@ -62,7 +62,7 @@ sequenceDiagram
     A->>S: upload only the missing runs
     Note over F,S: Pull copies runs down
     A->>S: list stored ids
-    A->>F: write missing runs to runs/id.json
+    A->>F: write missing run folders to runs/id/
     A->>F: call Results code to rebuild index.json
     Note over F,S: Repeating either step will change nothing
 ```
@@ -71,9 +71,10 @@ sequenceDiagram
 
 These were agreed in discussion on 2026-12-07. They are the intended design. None of it is built yet.
 
-- **The results folder is the interface.** It will also be the default store, using only the filesystem: `runs/<id>.json`, plus an `index.json` derived from the runs. Results code will build and rebuild `index.json` from `runs/`, and both pull and assemble will call it. Because the index can be rebuilt at any time, it will never be the source of truth.
+- **The results folder is the interface.** It will also be the default store, using only the filesystem: `runs/<id>/run.json` with that run's evidence files beside it, plus an `index.json` derived from the runs. Results code will build and rebuild `index.json` from `runs/`, and both pull and assemble will call it. Because the index can be rebuilt at any time, it will never be the source of truth.
 - **Each run will have a UUIDv7 id.** UUIDv7 ids are ordered by time, so runs will sort without a lookup. A run file will say what ran and its provenance, but never where it is stored. The results tool will turn the id into a location.
-- **Adapters will push and pull.** Every non-filesystem store will be an adapter with two jobs: push a folder's new runs up, and pull runs back down into the same folder layout. Both will be keyed by id, so repeating either will be safe.
+- **Each run will be a folder named by its id.** `runs/<id>/` will replace the single `runs/<id>.json` file. The folder is the id, and everything inside it is extensible: `run.json` plus evidence files such as video, MCAP recordings and logs. New artifact kinds will need no layout change. `run.json` will list each artifact by its relative path, SHA-256 and media type. Paths will stay relative, so a run will never record where it is stored.
+- **Adapters will push and pull.** Every non-filesystem store will be an adapter with two jobs: push a folder's new runs up, and pull runs back down into the same folder layout. Both will move whole run folders, keyed by id, so repeating either will be safe.
 - **The viewer will be static.** The viewer and the evaluator views will be static files in the Living Proof image, delivered as release tarballs rather than npm packages. An assemble step, run through the `livingproof` CLI, will copy them and the results folder into one directory, and will call Results code to write `index.json`. The CLI will serve that directory over HTTP for local viewing, because a browser can't fetch JSON over `file://`. The report Action will publish the same directory to Pages. There will be no server-side code.
 - **Verify and report will be separate.** Verify will be read-only, and report will deploy Pages. Workflows will never request `pull-requests: write`, and results will never go into PR comments.
 - **CI wrappers will stay thin.** CI integrations will only call tested package code, because they will be rewritten for GitLab, CircleCI and others. Contracts will ship as versioned packages with JSON Schemas. The `livingproof` coordinator will refuse mismatched contract versions. (It has no version check today.)
