@@ -246,3 +246,29 @@ def test_list_run_files_pagination(tmp_path):
     page2 = store.list_run_files_page(store_dir, "run-files", limit=10, offset=20)
     assert len(page2.items) == 5
     assert page2.has_more is False
+
+
+def test_per_run_index_is_maintained_and_rebuildable(tmp_path):
+    store_dir = tmp_path / "store"
+    store.save_run(store_dir, "run-idx", {"id": "run-idx"})
+    run_idx_file = store.run_index_path(store_dir, "run-idx", must_exist=True)
+    assert json.loads(run_idx_file.read_text(encoding="utf-8")) == {
+        "id": "run-idx",
+        "run": "run.json",
+        "files": [],
+    }
+
+    media = tmp_path / "cam.mp4"
+    media.write_bytes(b"video")
+    store.save_file(store_dir, "run-idx", media, "media/cam.mp4")
+    assert store.load_run_index(store_dir, "run-idx") == {
+        "id": "run-idx",
+        "run": "run.json",
+        "files": ["media/cam.mp4"],
+    }
+
+    run_idx_file.unlink()
+    ensured = store.ensure_run_index(store_dir, "run-idx")
+    assert ensured == run_idx_file
+    assert ensured.is_file()
+    assert issubclass(store.StoreUnavailableError, RuntimeError)
