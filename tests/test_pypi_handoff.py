@@ -1,7 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
 import hashlib
+import importlib.metadata
 import importlib.util
 import json
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -75,3 +79,76 @@ def test_stage_rejects_mismatch(tmp_path):
     )
     with pytest.raises(ValueError, match="Checksum mismatch"):
         handoff.stage(release_json, downloads, tmp_path / "staged", "v1.0.1", "a" * 40)
+
+
+def _installed_entry_points(tmp_path, entry_points_txt):
+    dist_info = tmp_path / "livingproof_results-2.0.1.dist-info"
+    dist_info.mkdir()
+    (dist_info / "METADATA").write_text(
+        "Metadata-Version: 2.4\nName: livingproof-results\nVersion: 2.0.1\n", encoding="utf-8"
+    )
+    (dist_info / "entry_points.txt").write_text(entry_points_txt, encoding="utf-8")
+    return importlib.metadata.Distribution.at(dist_info).entry_points
+
+
+def test_check_entry_points_accepts_root_command_group(tmp_path):
+    handoff.check_entry_points(
+        _installed_entry_points(
+            tmp_path,
+            "[console_scripts]\nlivingproof-results = livingproof_results.cli:results\n\n"
+            "[livingproof.commands]\nresults = livingproof_results.cli:results\n",
+        )
+    )
+
+
+def test_check_entry_points_rejects_only_retired_capability_group(tmp_path):
+    with pytest.raises(ValueError, match=r"under livingproof\.commands"):
+        handoff.check_entry_points(
+            _installed_entry_points(
+                tmp_path,
+                "[livingproof.capability.commands]\nresults = livingproof_results.cli:results\n",
+            )
+        )
+
+
+def test_check_entry_points_rejects_leftover_retired_registration(tmp_path):
+    with pytest.raises(ValueError, match="retired group livingproof.capability.commands"):
+        handoff.check_entry_points(
+            _installed_entry_points(
+                tmp_path,
+                "[livingproof.commands]\nresults = livingproof_results.cli:results\n\n"
+                "[livingproof.capability.commands]\nresults = livingproof_results.cli:results\n",
+            )
+        )
+
+
+def test_check_entry_points_rejects_wrong_target(tmp_path):
+    with pytest.raises(ValueError, match="found"):
+        handoff.check_entry_points(
+            _installed_entry_points(
+                tmp_path, "[livingproof.commands]\nresults = livingproof_results.other:results\n"
+            )
+        )
+
+
+@pytest.mark.parametrize(
+    ("entry_points_txt", "ok"),
+    [
+        ("[livingproof.commands]\nresults = livingproof_results.cli:results\n", True),
+        ("[livingproof.capability.commands]\nresults = livingproof_results.cli:results\n", False),
+    ],
+    ids=["root-group", "retired-group-only"],
+)
+def test_check_entry_points_command_checks_installed_metadata(tmp_path, entry_points_txt, ok):
+    # The shadowing dist-info on PYTHONPATH is what the subcommand's interpreter sees.
+    _installed_entry_points(tmp_path, entry_points_txt)
+    result = subprocess.run(
+        [sys.executable, str(SPEC.origin), "check-entry-points"],
+        env={**os.environ, "PYTHONPATH": str(tmp_path)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert (result.returncode == 0) is ok, result.stderr
+    if not ok:
+        assert "under livingproof.commands, found []" in result.stderr
