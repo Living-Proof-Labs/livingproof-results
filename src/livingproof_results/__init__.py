@@ -16,7 +16,10 @@ from livingproof_results.conformance import (
     check_conformance,
     conformance_problems,
     copy_golden,
+    golden_run,
+    is_results_folder,
     make_bad_fixture,
+    run_ids,
 )
 from livingproof_results.run import (
     RUN_FORMAT,
@@ -61,6 +64,8 @@ __all__ = [
     "check_conformance",
     "conformance_problems",
     "copy_golden",
+    "golden_run",
+    "is_results_folder",
     "list_runs",
     "load_run",
     "load_schema",
@@ -68,6 +73,7 @@ __all__ = [
     "open_run",
     "open_stored_run",
     "rebuild_index",
+    "run_ids",
     "save_run",
     "schema_text",
     "verify_run",

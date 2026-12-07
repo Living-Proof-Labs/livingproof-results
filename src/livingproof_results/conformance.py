@@ -99,12 +99,52 @@ def _absolute_path(root: Path) -> None:
     _edit_manifest(golden_run(root), _set_path("evidence-manifest", "/etc/evidence.json"))
 
 
+def _symlink(target: Path, link: Path) -> None:
+    try:
+        os.symlink(target, link)
+    except (OSError, NotImplementedError) as exc:
+        raise OSError(
+            f"Cannot make the symlink fixture {link.name!r} here: this platform or account "
+            f"cannot create symlinks ({exc})."
+        ) from exc
+
+
 def _symlink_escape(root: Path) -> None:
     media = _artifact_file(golden_run(root), "image")
     outside = root / "outside.png"
     outside.write_bytes(media.read_bytes())
     media.unlink()
-    os.symlink(outside, media)
+    _symlink(outside, media)
+
+
+def _symlinked_artifact(root: Path) -> None:
+    # The link stays inside the run folder and points at byte-identical content, so the hash
+    # still matches and the specific error can only come from the symlink rule.
+    run = golden_run(root)
+    media = _artifact_file(run, "image")
+    real = media.with_name("frame-0001-real.png")
+    media.rename(real)
+    _symlink(Path(real.name), media)
+
+
+def _run_id_mismatch(root: Path) -> None:
+    golden_run(root).rename(root / RUNS_DIR / "0193a8f0-0000-7000-8000-0000000000aa")
+    _write_derived_index(root)
+
+
+def _unlisted_file(root: Path) -> None:
+    (golden_run(root) / "trials" / "walk-hallway" / "notes.txt").write_text("x\n", "utf-8")
+
+
+def _unlisted_symlink(root: Path) -> None:
+    run = golden_run(root)
+    _symlink(Path("walk-hallway.json"), run / "evaluators" / "scenario" / "latest.json")
+
+
+def _write_derived_index(root: Path) -> None:
+    (root / INDEX_FILE).write_text(
+        json.dumps(derived_index(root), indent=2) + "\n", encoding="utf-8"
+    )
 
 
 def _duplicate_artifact_ids(root: Path) -> None:
@@ -117,9 +157,7 @@ def _duplicate_artifact_ids(root: Path) -> None:
 def _duplicate_run_ids(root: Path) -> None:
     twin = root / RUNS_DIR / "0193a8f0-0000-7000-8000-0000000000ff"
     shutil.copytree(golden_run(root), twin)
-    (root / INDEX_FILE).write_text(
-        json.dumps(derived_index(root), indent=2) + "\n", encoding="utf-8"
-    )
+    _write_derived_index(root)
 
 
 def _schema_violation(root: Path) -> None:
@@ -140,6 +178,10 @@ _MUTATIONS: dict[str, Callable[[Path], None]] = {
     "dot-dot-path": _dot_dot_path,
     "absolute-path": _absolute_path,
     "symlink-escape": _symlink_escape,
+    "symlinked-artifact": _symlinked_artifact,
+    "unlisted-file": _unlisted_file,
+    "unlisted-symlink": _unlisted_symlink,
+    "run-id-mismatch": _run_id_mismatch,
     "duplicate-artifact-ids": _duplicate_artifact_ids,
     "duplicate-run-ids": _duplicate_run_ids,
     "schema-violation": _schema_violation,
@@ -152,6 +194,10 @@ BAD_FIXTURES: dict[str, str] = {
     "dot-dot-path": "must not contain '..'",
     "absolute-path": "must be relative",
     "symlink-escape": "escapes the run folder",
+    "symlinked-artifact": "is a symlink at 'trials/walk-hallway/image/frame-0001.png'",
+    "unlisted-file": "unlisted file 'trials/walk-hallway/notes.txt'",
+    "unlisted-symlink": "unlisted file 'evaluators/scenario/latest.json'",
+    "run-id-mismatch": "does not match its folder name",
     "duplicate-artifact-ids": "duplicate artifact id",
     "duplicate-run-ids": "duplicate run id",
     "schema-violation": "schema: format",
@@ -163,7 +209,9 @@ BAD_FIXTURES: dict[str, str] = {
 def make_bad_fixture(name: str, dest: Path) -> Path:
     """Copy the golden results folder to ``dest`` with the one defect ``name`` and return it.
 
-    Fixtures are made at run time because a wheel cannot carry a symlink.
+    Fixtures are made at run time because a wheel cannot carry a symlink. The symlink
+    fixtures raise :class:`OSError` with a clear message where symlinks cannot be created
+    (for example Windows without the symlink privilege).
     """
     try:
         mutate = _MUTATIONS[name]
@@ -259,7 +307,9 @@ def conformance_problems(folder: Path) -> list[str]:
     holds ``runs/`` and ``index.json``). A run folder is checked against the shipped schema,
     every SHA-256 and safe relative paths. A results folder checks every run that way, and
     also that each run id matches its folder, no run id repeats and ``index.json`` matches
-    the index derived from ``runs/``.
+    the index derived from ``runs/``. Every entry under ``runs/`` must be a run folder, but
+    other entries at the results folder root are allowed and not checked, so tools such as
+    assemble can keep their own files beside ``runs/``.
     """
     folder = Path(folder)
     if not folder.is_dir():

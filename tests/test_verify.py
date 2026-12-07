@@ -93,3 +93,42 @@ def test_verify_refuses_fifo_run_json(run_folder):
 def test_verify_flags_fifo_in_run_folder(run_folder):
     os.mkfifo(run_folder / "pipe")
     assert any("unlisted file 'pipe'" in p for p in _problems(run_folder))
+
+
+def test_verify_refuses_symlinked_artifact_inside_the_run_folder(run_folder):
+    target = run_folder / "evaluators" / "scenario" / "walk-hallway.json"
+    real = target.with_name("walk-hallway-real.json")
+    target.rename(real)
+    os.symlink(real.name, target)
+    problems = _problems(run_folder)
+    assert any("is a symlink at 'evaluators/scenario/walk-hallway.json'" in p for p in problems)
+    assert not any("sha256 mismatch" in p for p in problems)
+
+
+def test_verify_refuses_symlinked_parent_folder_inside_the_run_folder(run_folder):
+    parent = run_folder / "evaluators" / "scenario"
+    parent.rename(run_folder / "evaluators" / "scenario-real")
+    os.symlink("scenario-real", parent)
+    assert any("is a symlink at 'evaluators/scenario'" in p for p in _problems(run_folder))
+
+
+def test_run_path_never_returns_a_symlink(run_folder):
+    run = verify_run(run_folder)
+    (artifact,) = run.find(role="evaluator-result")
+    target = run.path(artifact)
+    real = target.with_name("real.json")
+    target.rename(real)
+    os.symlink(real.name, target)
+    with pytest.raises(ValueError, match="is a symlink"):
+        run.path(artifact)
+
+
+def test_sha256_without_following_refuses_a_symlink(run_folder):
+    from livingproof_results.run import sha256_file
+
+    target = run_folder / "evaluators" / "scenario" / "walk-hallway.json"
+    link = run_folder / "link.json"
+    os.symlink(target, link)
+    assert sha256_file(link) == sha256_file(target)
+    with pytest.raises(OSError):
+        sha256_file(link, follow_symlinks=False)

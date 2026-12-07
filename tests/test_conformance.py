@@ -14,11 +14,13 @@ from livingproof_results import (
     check_conformance,
     conformance_problems,
     copy_golden,
+    golden_run,
+    is_results_folder,
     make_bad_fixture,
     open_run,
+    run_ids,
 )
 from livingproof_results.cli import results
-from livingproof_results.conformance import golden_run
 from livingproof_results.run import RUN_FILE
 from livingproof_results.store import rebuild_index
 
@@ -31,6 +33,11 @@ REQUIRED_DEFECTS = {
     "symlink-escape",
     "duplicate-artifact-ids",
     "schema-violation",
+    # Added in review: each rule gets a conformance-level fixture of its own.
+    "run-id-mismatch",
+    "unlisted-file",
+    "unlisted-symlink",
+    "symlinked-artifact",
 }
 
 
@@ -44,6 +51,8 @@ def golden(tmp_path):
 
 
 def test_golden_results_folder_and_its_run_conform(golden):
+    assert is_results_folder(golden) and not is_results_folder(golden_run(golden))
+    assert run_ids(golden) == [GOLDEN_RUN_ID]
     assert conformance_problems(golden) == []
     assert conformance_problems(golden_run(golden)) == []
     assert check_conformance(golden) == golden
@@ -148,6 +157,21 @@ def test_results_folder_without_index_or_with_stray_entries_fails(golden):
     assert "runs/.incoming-abc: folder name is not a valid run id" in problems
 
 
+def test_stray_entries_at_the_results_root_are_allowed(golden):
+    (golden / "notes.txt").write_text("assemble output", encoding="utf-8")
+    (golden / "viewer").mkdir()
+    assert conformance_problems(golden) == []
+
+
 def test_folder_that_is_neither_run_nor_results_folder_fails(tmp_path):
     (problem,) = conformance_problems(tmp_path)
     assert "neither a run folder" in problem
+
+
+def test_symlink_fixtures_fail_clearly_where_symlinks_cannot_be_made(tmp_path, monkeypatch):
+    def refuse(*args, **kwargs):
+        raise OSError("symlinks are not permitted")
+
+    monkeypatch.setattr("livingproof_results.conformance.os.symlink", refuse)
+    with pytest.raises(OSError, match="cannot create symlinks"):
+        make_bad_fixture("symlink-escape", tmp_path / "x")

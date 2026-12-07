@@ -58,7 +58,9 @@ assert_conforms(golden)  # pytest helper, raises AssertionError
 bad = make_bad_fixture("tampered-hash", tmp_path / "bad")
 ```
 
-`BAD_FIXTURES` maps each defect (tampered hash, missing file, `..`, absolute path, symlink escape, duplicate artifact ids, duplicate run ids, schema violation, stale index) to the error the check reports. Bad fixtures are made from the golden folder at run time, because a wheel cannot carry a symlink.
+`BAD_FIXTURES` maps each defect (tampered hash, missing file, `..`, absolute path, symlink escape, symlinked artifact, unlisted file, unlisted symlink, duplicate artifact ids, duplicate run ids, run id that does not match its folder, schema violation, stale index) to the error the check reports. Bad fixtures are made from the golden folder at run time, because a wheel cannot carry a symlink; the symlink fixtures raise a clear `OSError` where symlinks cannot be created, such as Windows without the symlink privilege.
+
+A symlink on any listed artifact path, or on any folder above it inside the run, is refused even when it points inside the run, so copying, uploading or serving a listed path never follows a link. Every entry under `runs/` must be a run folder. Other entries at the results folder root are allowed and not checked, so tools such as assemble can keep their own files beside `runs/`.
 
 ## Relationships
 

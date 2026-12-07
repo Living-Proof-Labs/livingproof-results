@@ -207,6 +207,18 @@ def test_corrupt_run_json_is_skipped_with_a_warning(tmp_path):
     assert [entry["id"] for entry in index["runs"]] == [good.name]
 
 
+def test_corrupt_run_warnings_point_at_the_caller(tmp_path):
+    results = tmp_path / "results"
+    store.save_run(results, build_run(tmp_path, name="good"))
+    bad = store.save_run(results, build_run(tmp_path, name="bad"))
+    (bad / RUN_FILE).write_text("{not json", encoding="utf-8")
+    with pytest.warns(store.CorruptRunWarning) as derived:
+        store.derived_index(results)
+    with pytest.warns(store.CorruptRunWarning) as rebuilt:
+        store.rebuild_index(results)
+    assert [w.filename for w in (*derived, *rebuilt)] == [__file__, __file__]
+
+
 def test_load_run_keeps_empty_directories(tmp_path, run_folder):
     (run_folder / "empty" / "nested").mkdir(parents=True)
     results = tmp_path / "results"
