@@ -46,6 +46,22 @@ def test_save_run_refuses_failing_folder_and_leaves_store_unchanged(
     assert _tree(results) == before
 
 
+def test_save_run_reverifies_the_copy_before_it_lands(tmp_path, run_folder, monkeypatch):
+    results = tmp_path / "results"
+    store.init_store(results)
+    before = _tree(results)
+    real_copy = store._copy_run_tree
+
+    def corrupting_copy(source, target):
+        real_copy(source, target)
+        (target / "evaluators" / "scenario" / "walk-hallway.json").write_text("torn", "utf-8")
+
+    monkeypatch.setattr(store, "_copy_run_tree", corrupting_copy)
+    with pytest.raises(RunVerificationError, match="sha256 mismatch"):
+        store.save_run(results, run_folder)
+    assert _tree(results) == before
+
+
 def test_save_run_refuses_folder_without_run_json(tmp_path):
     results = tmp_path / "results"
     (tmp_path / "half").mkdir()

@@ -28,7 +28,16 @@ def test_find_by_role_evaluator_and_trial(run_folder):
 
 @pytest.mark.parametrize(
     "relative",
-    ["/etc/passwd", "../outside.txt", "a/../../outside.txt", "a\\b.txt", "", "a//b", "./a"],
+    [
+        "/etc/passwd",
+        "../outside.txt",
+        "a/../../outside.txt",
+        "a/../b.txt",
+        "a\\b.txt",
+        "",
+        "a//b",
+        "./a",
+    ],
 )
 def test_path_resolution_refuses_unsafe_paths(tmp_path, relative):
     with pytest.raises(ValueError):
