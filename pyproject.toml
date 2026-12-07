@@ -1,0 +1,49 @@
+[build-system]
+requires = ["hatchling>=1.27.0", "hatch-vcs>=0.5.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "livingproof-results"
+dynamic = ["version"]
+description = "Canonical results folder format, storage API, and CLI for Living Proof Labs."
+readme = "README.md"
+requires-python = ">=3.12"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+dependencies = [
+    "click>=8.1",
+]
+
+[project.scripts]
+livingproof-results = "livingproof_results.cli:results"
+
+[project.entry-points."livingproof.capability.commands"]
+results = "livingproof_results.cli:results"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.4.2",
+    "ruff>=0.14.2",
+    "build>=1.6.1",
+    "hatchling>=1.27.0",
+    "hatch-vcs>=0.5.0",
+]
+
+[tool.hatch.version]
+source = "vcs"
+
+[tool.hatch.version.raw-options]
+local_scheme = "no-local-version"
+fallback_version = "0.1.dev0"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/livingproof_results"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests", "tools"]
