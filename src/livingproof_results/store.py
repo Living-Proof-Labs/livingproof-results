@@ -7,7 +7,7 @@ import re
 import shutil
 import tempfile
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 RUN_ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
@@ -256,3 +256,154 @@ def delete_run(store_dir: Path, run_id: str) -> None:
     folder = run_dir(store_dir, run_id, must_exist=True)
     shutil.rmtree(folder)
     rebuild_index(store_dir)
+
+
+def _validate_relative_subpath(
+    relative_path: str | Path,
+    *,
+    allow_empty: bool = False,
+) -> Path:
+    raw = str(relative_path)
+    if "\\" in raw:
+        raise ValueError(f"Use forward slashes for relative run paths, got {raw!r}.")
+    if raw in ("", "."):
+        if allow_empty:
+            return Path()
+        raise ValueError("Relative run path cannot be empty.")
+    posix = PurePosixPath(raw)
+    if posix.is_absolute() or Path(raw).is_absolute():
+        raise ValueError(f"Path must be relative to the run folder, got {raw!r}.")
+    parts = [part for part in posix.parts if part not in ("", ".")]
+    if any(part == ".." for part in parts):
+        raise ValueError(f"Path traversal ('..') is not allowed, got {raw!r}.")
+    if not parts:
+        if allow_empty:
+            return Path()
+        raise ValueError("Relative run path cannot be empty.")
+    return Path(*parts)
+
+
+def _resolve_within_run_dir(folder: Path, relative: Path) -> Path:
+    target = folder / relative
+    resolved_folder = folder.resolve()
+    resolved_target = target.resolve()
+    try:
+        resolved_target.relative_to(resolved_folder)
+    except ValueError as exc:
+        raise ValueError(f"Resolved path {target} escapes run folder {folder}.") from exc
+    return target
+
+
+def _atomic_copy_file(source: Path, target: Path) -> None:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(
+        dir=target.parent,
+        prefix=f".{target.name}.",
+        suffix=".tmp",
+    )
+    try:
+        with os.fdopen(fd, "wb") as dst_handle, source.open("rb") as src_handle:
+            shutil.copyfileobj(src_handle, dst_handle)
+        os.replace(tmp_name, target)
+    except BaseException:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+
+def file_path(
+    store_dir: Path,
+    run_id: str,
+    relative_path: str | Path,
+    *,
+    must_exist: bool = False,
+) -> Path:
+    """Return ``<store_dir>/runs/<id>/<relative_path>`` after validating safety."""
+    folder = run_dir(store_dir, run_id, must_exist=must_exist)
+    rel = _validate_relative_subpath(relative_path)
+    target = _resolve_within_run_dir(folder, rel)
+    if must_exist and not target.is_file():
+        raise FileNotFoundError(f"File {rel.as_posix()!r} was not found in run {run_id!r}.")
+    return target
+
+
+def save_file(
+    store_dir: Path,
+    run_id: str,
+    source: Path,
+    dest: str | Path | None = None,
+    *,
+    dest_is_dir: bool = False,
+) -> Path:
+    """Copy a payload file into ``<store_dir>/runs/<id>/`` at a relative path or folder.
+
+    If ``dest`` is omitted (or ``"."``), the file is saved at ``<run_dir>/<source.name>``.
+    If ``dest_is_dir`` is ``True``, ``dest`` ends with ``'/'``, or ``<run_dir>/<dest>`` is an
+    existing directory, the file is saved as ``<run_dir>/<dest>/<source.name>``.
+    Otherwise ``dest`` is treated as the relative destination file path inside the run folder.
+    """
+    if not source.is_file():
+        raise FileNotFoundError(f"Source file does not exist: {source}")
+    safe_id = validate_run_id(run_id)
+    folder = store_dir / "runs" / safe_id
+    folder.mkdir(parents=True, exist_ok=True)
+
+    if dest is None:
+        rel_target = Path(source.name)
+    else:
+        raw_dest = str(dest)
+        rel_dest = _validate_relative_subpath(raw_dest, allow_empty=True)
+        treat_as_dir = (
+            dest_is_dir
+            or raw_dest.endswith("/")
+            or rel_dest == Path()
+            or (folder / rel_dest).is_dir()
+        )
+        rel_target = (rel_dest / source.name) if treat_as_dir else rel_dest
+
+    target = _resolve_within_run_dir(folder, rel_target)
+    if target == folder / "run.json":
+        raise ValueError("Cannot overwrite run.json with save_file; use save_run instead.")
+    _atomic_copy_file(source, target)
+    return target
+
+
+def _all_run_files(store_dir: Path, run_id: str) -> list[str]:
+    folder = run_dir(store_dir, run_id, must_exist=True)
+    return sorted(
+        path.relative_to(folder).as_posix()
+        for path in folder.rglob("*")
+        if path.is_file() and path.relative_to(folder) != Path("run.json")
+    )
+
+
+def list_run_files_page(
+    store_dir: Path,
+    run_id: str,
+    *,
+    limit: int = DEFAULT_PAGE_LIMIT,
+    offset: int = 0,
+) -> Page[str]:
+    """Return a paginated slice of relative payload file paths in ``<store_dir>/runs/<id>/``."""
+    valid_limit, valid_offset = validate_pagination(limit, offset)
+    all_files = _all_run_files(store_dir, run_id)
+    items = all_files[valid_offset : valid_offset + valid_limit]
+    return Page(
+        items=items,
+        total=len(all_files),
+        limit=valid_limit,
+        offset=valid_offset,
+    )
+
+
+def list_run_files(
+    store_dir: Path,
+    run_id: str,
+    *,
+    limit: int = DEFAULT_PAGE_LIMIT,
+    offset: int = 0,
+) -> list[str]:
+    """Return relative payload file paths in ``<store_dir>/runs/<id>/`` (paginated)."""
+    return list_run_files_page(store_dir, run_id, limit=limit, offset=offset).items

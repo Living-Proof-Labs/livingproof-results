@@ -204,3 +204,56 @@ def test_index_path_rebuild_and_show(tmp_path):
     page = json.loads(show_res.output)
     assert page["total"] == 2
     assert page["items"] == [{"id": "r2", "outcome": "FAIL"}]
+
+
+def test_save_file_list_files_and_path_file_cli(tmp_path):
+    runner = CliRunner()
+    store_dir = tmp_path / "store"
+    runner.invoke(
+        results,
+        ["save", "r-media", "--store", str(store_dir), "--file", "-"],
+        input="{}",
+    )
+
+    video = tmp_path / "walk.mp4"
+    video.write_bytes(b"mp4-data")
+
+    save_dir_res = runner.invoke(
+        results,
+        [
+            "save-file",
+            "r-media",
+            "--store",
+            str(store_dir),
+            "--source",
+            str(video),
+            "--dest",
+            "media",
+            "--dir",
+            "--json",
+        ],
+    )
+    assert save_dir_res.exit_code == 0, save_dir_res.output
+    saved_meta = json.loads(save_dir_res.output)
+    assert saved_meta["relative_path"] == "media/walk.mp4"
+    assert Path(saved_meta["path"]).read_bytes() == b"mp4-data"
+
+    list_res = runner.invoke(
+        results,
+        ["list-files", "r-media", "--store", str(store_dir), "--json"],
+    )
+    assert list_res.exit_code == 0, list_res.output
+    assert json.loads(list_res.output)["items"] == ["media/walk.mp4"]
+
+    path_res = runner.invoke(
+        results,
+        ["path", "r-media", "--file", "media/walk.mp4", "--store", str(store_dir)],
+    )
+    assert path_res.exit_code == 0, path_res.output
+    assert Path(path_res.output.strip()).read_bytes() == b"mp4-data"
+
+    bad_combo = runner.invoke(
+        results,
+        ["path", "r-media", "--dir", "--file", "media/walk.mp4", "--store", str(store_dir)],
+    )
+    assert bad_combo.exit_code != 0

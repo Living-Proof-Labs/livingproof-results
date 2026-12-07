@@ -140,3 +140,33 @@ def test_end_to_end_cli_lifecycle_and_non_cli_consumer(tmp_path):
     rebuild_proc = _run_cli("index", "rebuild", "--store", str(store_dir), "--json")
     assert rebuild_proc.returncode == 0, rebuild_proc.stderr
     assert json.loads(rebuild_proc.stdout)["count"] == total_runs
+
+    # Store binary media & log files in subpaths of a run folder and read directly
+    media_src = tmp_path / "camera.mp4"
+    media_src.write_bytes(b"\x00\xffvideo-bytes")
+    save_media = _run_cli(
+        "save-file",
+        "external-run",
+        "--store",
+        str(store_dir),
+        "--source",
+        str(media_src),
+        "--dest",
+        "media/",
+    )
+    assert save_media.returncode == 0, save_media.stderr
+
+    files_proc = _run_cli("list-files", "external-run", "--store", str(store_dir))
+    assert files_proc.returncode == 0, files_proc.stderr
+    assert files_proc.stdout.splitlines() == ["media/camera.mp4"]
+
+    media_path_proc = _run_cli(
+        "path",
+        "external-run",
+        "--file",
+        "media/camera.mp4",
+        "--store",
+        str(store_dir),
+    )
+    assert media_path_proc.returncode == 0, media_path_proc.stderr
+    assert Path(media_path_proc.stdout.strip()).read_bytes() == b"\x00\xffvideo-bytes"
