@@ -6,6 +6,7 @@ import os
 import re
 import shutil
 import tempfile
+import warnings
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -16,6 +17,10 @@ RUN_ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
 DEFAULT_PAGE_LIMIT = 20
 MAX_PAGE_LIMIT = 100
 INDEX_SUMMARY_KEYS = ("verdict", "trial", "started_at")
+
+
+class CorruptRunWarning(UserWarning):
+    """Warned when a stored run's ``run.json`` cannot be read and the run is left out of the index."""
 
 
 class StoreUnavailableError(RuntimeError):
@@ -156,6 +161,11 @@ def _copy_run_tree(source: Path, target: Path) -> None:
     """Copy ``run.json`` and every listed artifact from ``source`` into new folder ``target``."""
     run = open_run(source)
     target.mkdir(parents=False, exist_ok=True)
+    for root, dirnames, _ in os.walk(source):
+        for name in dirnames:
+            directory = Path(root) / name
+            if not directory.is_symlink():
+                (target / directory.relative_to(source)).mkdir(parents=True, exist_ok=True)
     for artifact in run.artifacts:
         destination = target.joinpath(*artifact.path.split("/"))
         destination.parent.mkdir(parents=True, exist_ok=True)
@@ -181,6 +191,7 @@ def save_run(store_dir: Path, folder: Path) -> Path:
         verify_run(final)
         rebuild_index(store_dir)
         return final
+    created = [d for d in (store_dir, runs_dir) if not d.exists()]
     runs_dir.mkdir(parents=True, exist_ok=True)
     staging = Path(tempfile.mkdtemp(dir=runs_dir, prefix=".incoming-"))
     try:
@@ -189,6 +200,11 @@ def save_run(store_dir: Path, folder: Path) -> Path:
         os.rename(staging, final)
     except BaseException:
         shutil.rmtree(staging, ignore_errors=True)
+        for directory in reversed(created):
+            try:
+                directory.rmdir()
+            except OSError:
+                pass
         raise
     rebuild_index(store_dir)
     return final
@@ -237,7 +253,16 @@ def index_entry(store_dir: Path, run_id: str) -> dict[str, Any]:
 
 def rebuild_index(store_dir: Path) -> Path:
     """Rebuild derived ``<store_dir>/index.json`` from the ``runs/<id>/run.json`` files alone."""
-    entries = [index_entry(store_dir, run_id) for run_id in _all_run_ids(store_dir)]
+    entries: list[dict[str, Any]] = []
+    for run_id in _all_run_ids(store_dir):
+        try:
+            entries.append(index_entry(store_dir, run_id))
+        except (OSError, ValueError) as exc:
+            warnings.warn(
+                f"Skipping run {run_id!r} in the index: unreadable run.json ({exc}).",
+                CorruptRunWarning,
+                stacklevel=2,
+            )
     target = index_path(store_dir)
     _atomic_write_text(target, json.dumps({"runs": entries}, indent=2) + "\n")
     return target

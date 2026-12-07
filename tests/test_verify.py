@@ -74,3 +74,22 @@ def test_verify_fails_without_run_json(tmp_path):
 def test_verify_fails_on_invalid_json(run_folder):
     (run_folder / RUN_FILE).write_text("{not json", encoding="utf-8")
     assert any("not valid JSON" in p for p in _problems(run_folder))
+
+
+def test_verify_refuses_symlinked_run_json(tmp_path, run_folder):
+    outside = tmp_path / "outside-run.json"
+    outside.write_bytes((run_folder / RUN_FILE).read_bytes())
+    (run_folder / RUN_FILE).unlink()
+    os.symlink(outside, run_folder / RUN_FILE)
+    assert any("regular file, it is a symlink" in p for p in _problems(run_folder))
+
+
+def test_verify_refuses_fifo_run_json(run_folder):
+    (run_folder / RUN_FILE).unlink()
+    os.mkfifo(run_folder / RUN_FILE)
+    assert any("regular file, it is a special file" in p for p in _problems(run_folder))
+
+
+def test_verify_flags_fifo_in_run_folder(run_folder):
+    os.mkfifo(run_folder / "pipe")
+    assert any("unlisted file 'pipe'" in p for p in _problems(run_folder))

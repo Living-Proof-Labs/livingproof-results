@@ -22,6 +22,7 @@ from livingproof_results.run import (
 from livingproof_results.store import (
     DEFAULT_PAGE_LIMIT,
     MAX_PAGE_LIMIT,
+    CorruptRunWarning,
     Page,
     StoreUnavailableError,
     list_runs,
@@ -36,6 +37,7 @@ __all__ = [
     "MAX_PAGE_LIMIT",
     "RUN_FORMAT",
     "Artifact",
+    "CorruptRunWarning",
     "Page",
     "Run",
     "RunVerificationError",

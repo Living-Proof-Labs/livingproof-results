@@ -11,6 +11,7 @@ import mimetypes
 import os
 import secrets
 import shutil
+import stat
 import tempfile
 import time
 from collections.abc import Iterable, Mapping
@@ -409,7 +410,7 @@ class RunWriter:
 def _listed_files(folder: Path) -> set[str]:
     found: set[str] = set()
     for path in folder.rglob("*"):
-        if path.is_file() or path.is_symlink():
+        if path.is_symlink() or not path.is_dir():
             relative = path.relative_to(folder).as_posix()
             if relative != RUN_FILE:
                 found.add(relative)
@@ -523,8 +524,15 @@ class Run:
 def read_manifest(folder: Path) -> dict[str, Any]:
     """Load ``<folder>/run.json`` as a JSON object."""
     target = Path(folder) / RUN_FILE
-    if not target.is_file():
-        raise FileNotFoundError(f"{folder} is not a run folder: {RUN_FILE} is missing.")
+    try:
+        mode = target.lstat().st_mode
+    except FileNotFoundError:
+        raise FileNotFoundError(f"{folder} is not a run folder: {RUN_FILE} is missing.") from None
+    if not stat.S_ISREG(mode):
+        kind = "a symlink" if stat.S_ISLNK(mode) else "a special file"
+        raise RunVerificationError(
+            Path(folder), [f"run.json must be a regular file, it is {kind}."]
+        )
     payload = json.loads(target.read_text(encoding="utf-8"))
     if not isinstance(payload, dict):
         raise RunVerificationError(Path(folder), ["run.json must be a JSON object."])

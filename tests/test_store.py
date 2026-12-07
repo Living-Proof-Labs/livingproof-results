@@ -187,3 +187,50 @@ def test_init_store_is_idempotent_and_preserves_runs(tmp_path, run_folder):
     stored = store.save_run(results, run_folder)
     store.init_store(results)
     assert [e["id"] for e in store.list_runs(results)] == [stored.name]
+
+
+def test_corrupt_run_json_is_skipped_with_a_warning(tmp_path):
+    results = tmp_path / "results"
+    good = store.save_run(results, build_run(tmp_path, name="good"))
+    bad = store.save_run(results, build_run(tmp_path, name="bad"))
+    (bad / RUN_FILE).write_text("{not json", encoding="utf-8")
+    (results / "index.json").unlink()
+
+    with pytest.warns(store.CorruptRunWarning, match=bad.name):
+        entries = store.list_runs(results)
+    assert [entry["id"] for entry in entries] == [good.name]
+
+    (bad / RUN_FILE).write_text("[1, 2]", encoding="utf-8")
+    with pytest.warns(store.CorruptRunWarning, match=bad.name):
+        store.rebuild_index(results)
+    index = json.loads((results / "index.json").read_text(encoding="utf-8"))
+    assert [entry["id"] for entry in index["runs"]] == [good.name]
+
+
+def test_load_run_keeps_empty_directories(tmp_path, run_folder):
+    (run_folder / "empty" / "nested").mkdir(parents=True)
+    results = tmp_path / "results"
+    stored = store.save_run(results, run_folder)
+    assert (stored / "empty" / "nested").is_dir()
+    dest = tmp_path / "copy"
+    store.load_run(results, stored.name, dest)
+    assert _tree(dest) == _tree(run_folder)
+    assert (dest / "empty" / "nested").is_dir()
+
+
+def test_failed_first_save_leaves_no_runs_directory(tmp_path, run_folder, monkeypatch):
+    def failing_copy(source, target):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(store, "_copy_run_tree", failing_copy)
+    fresh = tmp_path / "fresh-store"
+    with pytest.raises(OSError, match="disk full"):
+        store.save_run(fresh, run_folder)
+    assert not fresh.exists()
+
+    existing = tmp_path / "existing-store"
+    existing.mkdir()
+    with pytest.raises(OSError, match="disk full"):
+        store.save_run(existing, run_folder)
+    assert existing.is_dir()
+    assert not (existing / "runs").exists()
