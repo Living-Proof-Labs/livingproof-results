@@ -12,12 +12,13 @@ license = "Apache-2.0"
 license-files = ["LICENSE"]
 dependencies = [
     "click>=8.1",
+    "jsonschema>=4.0.0",
 ]
 
 [project.scripts]
 livingproof-results = "livingproof_results.cli:results"
 
-[project.entry-points."livingproof.capability.commands"]
+[project.entry-points."livingproof.commands"]
 results = "livingproof_results.cli:results"
 
 [dependency-groups]

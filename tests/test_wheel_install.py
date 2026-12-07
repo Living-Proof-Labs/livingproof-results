@@ -3,23 +3,46 @@ import json
 import os
 import subprocess
 import sys
+import zipfile
 from importlib.metadata import entry_points
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-FIXTURE_STORE = ROOT / "fixtures" / "local"
-FIXTURE_RUN_ID = "0193a8f0-0000-7000-8000-000000000001"
+from conftest import FIXTURE_STORE, GOLDEN_RUN, GOLDEN_RUN_ID, ROOT
+
+SCHEMA_MEMBER = "livingproof_results/schema/run.schema.json"
+
+CLEAN_WHEEL_PROBE = """
+import json, sys
+from importlib.metadata import entry_points
+from importlib.resources import files
+from jsonschema import Draft202012Validator
+import livingproof_results
+from livingproof_results import verify_run
+
+schema = json.loads((files("livingproof_results") / "schema" / "run.schema.json").read_text("utf-8"))
+golden = sys.argv[1]
+manifest = json.loads(open(golden + "/run.json", encoding="utf-8").read())
+print(json.dumps({
+    "package": livingproof_results.__file__,
+    "schema_errors": [e.message for e in Draft202012Validator(schema).iter_errors(manifest)],
+    "verified": verify_run(golden).id,
+    "commands": sorted(f"{ep.name}={ep.value}" for ep in entry_points(group="livingproof.commands")),
+    "capability": sorted(ep.name for ep in entry_points(group="livingproof.capability.commands")),
+}))
+"""
 
 
-def test_entry_point_registered():
-    eps = [
-        ep for ep in entry_points(group="livingproof.capability.commands") if ep.name == "results"
-    ]
-    assert len(eps) == 1
-    assert eps[0].value == "livingproof_results.cli:results"
+def test_entry_point_registered_under_livingproof_commands():
+    eps = [ep for ep in entry_points(group="livingproof.commands") if ep.name == "results"]
+    assert [ep.value for ep in eps] == ["livingproof_results.cli:results"]
+    assert [
+        ep
+        for ep in entry_points(group="livingproof.capability.commands")
+        if ep.value.startswith("livingproof_results")
+    ] == []
 
 
-def test_clean_wheel_install_and_cli(tmp_path):
+def test_clean_wheel_install_ships_schema_entry_point_and_cli(tmp_path):
     dist_dir = tmp_path / "dist"
     subprocess.run(
         [sys.executable, "-m", "build", "--wheel", "--no-isolation", "--outdir", str(dist_dir)],
@@ -27,60 +50,45 @@ def test_clean_wheel_install_and_cli(tmp_path):
         check=True,
     )
     (wheel,) = dist_dir.glob("livingproof_results-*.whl")
+    with zipfile.ZipFile(wheel) as archive:
+        shipped = archive.read(SCHEMA_MEMBER)
+    assert shipped == (ROOT / "src" / SCHEMA_MEMBER).read_bytes()
+    json.loads(shipped)
 
     venv_dir = tmp_path / "venv"
     subprocess.run(["uv", "venv", "--python", sys.executable, str(venv_dir)], check=True)
     bin_dir = venv_dir / ("Scripts" if os.name == "nt" else "bin")
     python = bin_dir / "python"
     cli_bin = bin_dir / "livingproof-results"
-
     subprocess.run(
         ["uv", "pip", "install", "--python", str(python), "--no-cache", str(wheel)],
         check=True,
     )
 
-    help_res = subprocess.run([str(cli_bin), "--help"], capture_output=True, text=True, check=True)
-    assert "list" in help_res.stdout
-    assert "load" in help_res.stdout
-
-    list_res = subprocess.run(
-        [str(cli_bin), "list", "--store", str(FIXTURE_STORE)],
+    probe = subprocess.run(
+        [str(python), "-I", "-c", CLEAN_WHEEL_PROBE, str(GOLDEN_RUN)],
         capture_output=True,
         text=True,
         check=True,
+        cwd=tmp_path,
     )
-    assert list_res.stdout.splitlines() == [FIXTURE_RUN_ID]
+    report = json.loads(probe.stdout)
+    assert Path(report["package"]).is_relative_to(venv_dir)
+    assert report["schema_errors"] == []
+    assert report["verified"] == GOLDEN_RUN_ID
+    assert report["commands"] == ["results=livingproof_results.cli:results"]
+    assert report["capability"] == []
 
-    load_res = subprocess.run(
-        [str(cli_bin), "load", FIXTURE_RUN_ID, "--store", str(FIXTURE_STORE)],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    assert FIXTURE_RUN_ID in load_res.stdout
+    def cli(*args):
+        return subprocess.run(
+            [str(cli_bin), *args], capture_output=True, text=True, check=True
+        ).stdout
 
+    assert cli("list", "--store", str(FIXTURE_STORE)).splitlines() == [GOLDEN_RUN_ID]
     work_store = tmp_path / "wheel-store"
-    subprocess.run([str(cli_bin), "init", "--store", str(work_store)], check=True)
-    subprocess.run(
-        [str(cli_bin), "save", "wheel-run", "--store", str(work_store), "--file", "-"],
-        input=json.dumps({"wheel": True}),
-        text=True,
-        check=True,
-    )
-    idx_path_res = subprocess.run(
-        [str(cli_bin), "index", "path", "--store", str(work_store)],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    assert Path(idx_path_res.stdout.strip()).is_file()
-
-    idx_show_res = subprocess.run(
-        [str(cli_bin), "index", "show", "--store", str(work_store)],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    assert json.loads(idx_show_res.stdout)["items"] == [{"id": "wheel-run"}]
-
-    subprocess.run([str(cli_bin), "delete", "wheel-run", "--store", str(work_store)], check=True)
+    cli("init", "--store", str(work_store))
+    cli("save", str(GOLDEN_RUN), "--store", str(work_store))
+    loaded = tmp_path / "loaded"
+    cli("load", GOLDEN_RUN_ID, "--store", str(work_store), "--dest", str(loaded))
+    assert (loaded / "run.json").read_bytes() == (GOLDEN_RUN / "run.json").read_bytes()
+    assert json.loads(cli("schema")) == json.loads(shipped)
