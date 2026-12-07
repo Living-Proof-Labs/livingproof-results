@@ -7,6 +7,9 @@ import zipfile
 from importlib.metadata import entry_points
 from pathlib import Path
 
+from packaging.requirements import Requirement
+from packaging.version import Version
+
 from conftest import FIXTURE_STORE, GOLDEN_RUN, GOLDEN_RUN_ID, ROOT
 
 SCHEMA_MEMBER = "livingproof_results/schema/run.schema.json"
@@ -32,6 +35,24 @@ print(json.dumps({
 """
 
 
+def _declared_requirements(wheel: Path) -> list[Requirement]:
+    """Every Requires-Dist of the wheel that applies here, read from the wheel's own METADATA."""
+    with zipfile.ZipFile(wheel) as archive:
+        meta = next(n for n in archive.namelist() if n.endswith(".dist-info/METADATA"))
+        lines = archive.read(meta).decode("utf-8").splitlines()
+    requirements = [
+        Requirement(line.split(":", 1)[1].strip())
+        for line in lines
+        if line.startswith("Requires-Dist:")
+    ]
+    return [r for r in requirements if r.marker is None or r.marker.evaluate({"extra": ""})]
+
+
+def _floor(requirement: Requirement) -> Version:
+    (spec,) = [s for s in requirement.specifier if s.operator == ">="]
+    return Version(spec.version)
+
+
 def test_entry_point_registered_under_livingproof_commands():
     eps = [ep for ep in entry_points(group="livingproof.commands") if ep.name == "results"]
     assert [ep.value for ep in eps] == ["livingproof_results.cli:results"]
@@ -42,7 +63,7 @@ def test_entry_point_registered_under_livingproof_commands():
     ] == []
 
 
-def test_clean_wheel_install_ships_schema_entry_point_and_cli(tmp_path):
+def test_clean_wheel_install_at_every_floor_ships_schema_entry_point_and_cli(tmp_path):
     dist_dir = tmp_path / "dist"
     subprocess.run(
         [sys.executable, "-m", "build", "--wheel", "--no-isolation", "--outdir", str(dist_dir)],
@@ -60,18 +81,48 @@ def test_clean_wheel_install_ships_schema_entry_point_and_cli(tmp_path):
     bin_dir = venv_dir / ("Scripts" if os.name == "nt" else "bin")
     python = bin_dir / "python"
     cli_bin = bin_dir / "livingproof-results"
+    # The wheel's own Requires-Dist lines are passed as direct requirements and the whole tree
+    # resolves to its lowest versions, so every declared floor, and every floor those
+    # dependencies declare in turn, has to install, import and work on this interpreter.
+    requirements = _declared_requirements(wheel)
+    assert {r.name for r in requirements} == {"click", "jsonschema"}
     subprocess.run(
-        ["uv", "pip", "install", "--python", str(python), "--no-cache", str(wheel)],
+        [
+            "uv",
+            "pip",
+            "install",
+            "--python",
+            str(python),
+            "--no-cache",
+            "--resolution",
+            "lowest",
+            str(wheel),
+            *(str(r) for r in requirements),
+        ],
         check=True,
     )
+    for requirement in requirements:
+        installed = subprocess.run(
+            [
+                str(python),
+                "-I",
+                "-c",
+                f"from importlib.metadata import version; print(version({requirement.name!r}))",
+            ],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+        assert Version(installed) == _floor(requirement), requirement.name
 
     probe = subprocess.run(
         [str(python), "-I", "-c", CLEAN_WHEEL_PROBE, str(GOLDEN_RUN)],
         capture_output=True,
         text=True,
-        check=True,
+        check=False,
         cwd=tmp_path,
     )
+    assert probe.returncode == 0, probe.stderr
     report = json.loads(probe.stdout)
     assert Path(report["package"]).is_relative_to(venv_dir)
     assert report["schema_errors"] == []
