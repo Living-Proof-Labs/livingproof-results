@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import FIXTURE_STORE, GOLDEN_RUN_ID, build_run
+from conftest import GOLDEN_RUN_ID, GOLDEN_STORE, build_run
 from livingproof_results import RunVerificationError, store
 from livingproof_results.run import RUN_FILE
 
@@ -142,9 +142,9 @@ def test_index_summary_keys_match_contract():
     assert store.INDEX_SUMMARY_KEYS == ("verdict", "trial", "started_at")
 
 
-def test_fixture_store_index_is_derived():
-    expected = json.loads((FIXTURE_STORE / "index.json").read_text(encoding="utf-8"))
-    entries = [store.index_entry(FIXTURE_STORE, rid) for rid in store._all_run_ids(FIXTURE_STORE)]
+def test_golden_store_index_is_derived():
+    expected = json.loads((GOLDEN_STORE / "index.json").read_text(encoding="utf-8"))
+    entries = [store.index_entry(GOLDEN_STORE, rid) for rid in store._all_run_ids(GOLDEN_STORE)]
     assert {"runs": entries} == expected
     assert [e["id"] for e in expected["runs"]] == [GOLDEN_RUN_ID]
 

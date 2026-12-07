@@ -10,8 +10,7 @@ from pathlib import Path
 from packaging.requirements import Requirement
 from packaging.version import Version
 
-from conftest import FIXTURE_STORE, GOLDEN_RUN, GOLDEN_RUN_ID, ROOT
-from livingproof_results import GOLDEN_RUN_ID as GOLDEN_RUN_ID_PACKAGED
+from conftest import GOLDEN_RUN, GOLDEN_RUN_ID, GOLDEN_STORE, ROOT
 
 SCHEMA_MEMBER = "livingproof_results/schema/run.schema.json"
 GOLDEN_MEMBER = "livingproof_results/golden"
@@ -171,7 +170,7 @@ def test_clean_wheel_install_at_every_floor_ships_schema_entry_point_and_cli(tmp
             [str(cli_bin), *args], capture_output=True, text=True, check=True
         ).stdout
 
-    assert cli("list", "--store", str(FIXTURE_STORE)).splitlines() == [GOLDEN_RUN_ID]
+    assert cli("list", "--store", str(GOLDEN_STORE)).splitlines() == [GOLDEN_RUN_ID]
     work_store = tmp_path / "wheel-store"
     cli("init", "--store", str(work_store))
     cli("save", str(GOLDEN_RUN), "--store", str(work_store))
@@ -195,7 +194,7 @@ def test_clean_wheel_install_at_every_floor_ships_schema_entry_point_and_cli(tmp
     assert report["golden_problems"] == []
     assert report["bad"] and all(report["bad"].values()), report["bad"]
     golden_copy = report["golden"]
-    assert cli("verify", golden_copy).splitlines() == [GOLDEN_RUN_ID_PACKAGED]
+    assert cli("verify", golden_copy).splitlines() == [GOLDEN_RUN_ID]
     tampered = subprocess.run(
         [str(cli_bin), "verify", str(conformance_work / "tampered-hash")],
         capture_output=True,

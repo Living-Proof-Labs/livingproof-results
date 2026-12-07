@@ -1,6 +1,6 @@
 # livingproof-results
 
-Status: design only. Agreed in discussion on 2026-12-07 and not yet approved to build. Nothing described here is built, released or installable.
+Status: released on PyPI as `livingproof-results` 2.x. It ships the `run.json` run folder contract (packaged JSON Schema, writer, reader and verify), the local results store (`runs/<id>/` plus a derived `index.json`), the `results` CLI, a golden results folder and the shared [conformance check](#conformance-check). Later sections record the design agreed on 2026-12-07; the parts that live in other repositories are tracked there.
 
 ## Scope
 
@@ -91,7 +91,7 @@ sequenceDiagram
 
 ## Design decisions
 
-These were agreed in discussion on 2026-12-07. They are the intended design. None of it is built yet.
+These were agreed in discussion on 2026-12-07. They are the intended design; the parts this repository owns are built, as the status line says.
 
 - **The results folder is the interface.** It will also be the default store, using only the filesystem: `runs/<id>/run.json` with that run's evidence files beside it, plus an `index.json` derived from the runs. Results code will build and rebuild `index.json` from `runs/`, and both pull and assemble will call it. Because the index can be rebuilt at any time, it will never be the source of truth.
 - **Each run will have a UUIDv7 id.** UUIDv7 ids are ordered by time, so runs will sort without a lookup. A run file will say what ran and its provenance, but never where it is stored. The results tool will turn the id into a location.
