@@ -16,6 +16,10 @@ MAX_PAGE_LIMIT = 100
 INDEX_SUMMARY_KEYS = ("timestamp", "scenario", "outcome", "robot")
 
 
+class StoreUnavailableError(RuntimeError):
+    """Raised when the results store or backing storage is temporarily unavailable."""
+
+
 @dataclass(frozen=True)
 class Page[T]:
     """A paginated slice of results."""
@@ -247,6 +251,7 @@ def save_run(store_dir: Path, run_id: str, payload: dict[str, Any]) -> Path:
     folder.mkdir(parents=True, exist_ok=True)
     target = folder / "run.json"
     _atomic_write_text(target, json.dumps(payload, indent=2) + "\n")
+    rebuild_run_index(store_dir, safe_id)
     rebuild_index(store_dir)
     return target
 
@@ -366,7 +371,11 @@ def save_file(
     target = _resolve_within_run_dir(folder, rel_target)
     if target == folder / "run.json":
         raise ValueError("Cannot overwrite run.json with save_file; use save_run instead.")
+    if target == folder / "index.json":
+        raise ValueError("Cannot overwrite index.json with save_file; use rebuild_run_index.")
     _atomic_copy_file(source, target)
+    if (folder / "run.json").is_file():
+        rebuild_run_index(store_dir, safe_id)
     return target
 
 
@@ -375,8 +384,56 @@ def _all_run_files(store_dir: Path, run_id: str) -> list[str]:
     return sorted(
         path.relative_to(folder).as_posix()
         for path in folder.rglob("*")
-        if path.is_file() and path.relative_to(folder) != Path("run.json")
+        if path.is_file() and path.relative_to(folder) not in (Path("run.json"), Path("index.json"))
     )
+
+
+def run_index_path(store_dir: Path, run_id: str, *, must_exist: bool = False) -> Path:
+    """Return ``<store_dir>/runs/<id>/index.json`` for a validated ``run_id``."""
+    folder = run_dir(store_dir, run_id, must_exist=must_exist)
+    return folder / "index.json"
+
+
+def rebuild_run_index(store_dir: Path, run_id: str) -> Path:
+    """Rebuild ``<store_dir>/runs/<id>/index.json`` listing all relative files in the run."""
+    safe_id = validate_run_id(run_id)
+    files = _all_run_files(store_dir, safe_id)
+    target = run_index_path(store_dir, safe_id, must_exist=True)
+    payload = {
+        "id": safe_id,
+        "run": "run.json",
+        "files": files,
+    }
+    _atomic_write_text(target, json.dumps(payload, indent=2) + "\n")
+    return target
+
+
+def ensure_run_index(store_dir: Path, run_id: str) -> Path:
+    """Return ``<store_dir>/runs/<id>/index.json``, building it if missing."""
+    target = run_index_path(store_dir, run_id, must_exist=True)
+    if not target.is_file():
+        return rebuild_run_index(store_dir, run_id)
+    return target
+
+
+def load_run_index(
+    store_dir: Path,
+    run_id: str,
+    *,
+    rebuild_if_missing: bool = True,
+) -> dict[str, Any]:
+    """Load ``<store_dir>/runs/<id>/index.json``, optionally rebuilding if missing."""
+    target = (
+        ensure_run_index(store_dir, run_id)
+        if rebuild_if_missing
+        else run_index_path(store_dir, run_id, must_exist=True)
+    )
+    if not target.is_file():
+        raise FileNotFoundError(f"Run index file does not exist: {target}")
+    data = _load_json_object(target)
+    if not isinstance(data.get("files"), list):
+        raise TypeError(f"Expected 'files' list in {target}.")
+    return data
 
 
 def list_run_files_page(

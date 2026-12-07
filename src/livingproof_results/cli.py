@@ -303,46 +303,70 @@ def index_group() -> None:
 
 
 @index_group.command("path")
+@click.argument("run_id", required=False)
 @_store_option()
-def index_path_command(store_dir: Path) -> None:
-    """Ensure index.json exists (building it if missing) and print its path."""
+def index_path_command(run_id: str | None, store_dir: Path) -> None:
+    """Ensure index.json exists (store-wide or for RUN_ID) and print its path."""
     try:
-        target = store.ensure_index(store_dir)
+        if run_id is None:
+            target = store.ensure_index(store_dir)
+        else:
+            target = store.ensure_run_index(store_dir, run_id)
     except (FileNotFoundError, ValueError, TypeError, json.JSONDecodeError) as exc:
         raise click.ClickException(str(exc)) from exc
     click.echo(str(target))
 
 
 @index_group.command("rebuild")
+@click.argument("run_id", required=False)
 @_store_option()
 @click.option("--json", "as_json", is_flag=True, help="Output result as JSON.")
-def index_rebuild_command(store_dir: Path, as_json: bool) -> None:
-    """Rebuild index.json from all runs/<id>/run.json files."""
+def index_rebuild_command(run_id: str | None, store_dir: Path, as_json: bool) -> None:
+    """Rebuild index.json (store-wide or for RUN_ID) from files on disk."""
     try:
-        target = store.rebuild_index(store_dir)
-        data = store.load_index(store_dir, rebuild_if_missing=False)
+        if run_id is None:
+            target = store.rebuild_index(store_dir)
+            data = store.load_index(store_dir, rebuild_if_missing=False)
+            count = len(data["runs"])
+        else:
+            target = store.rebuild_run_index(store_dir, run_id)
+            data = store.load_run_index(store_dir, run_id, rebuild_if_missing=False)
+            count = len(data["files"])
     except (FileNotFoundError, ValueError, TypeError, json.JSONDecodeError) as exc:
         raise click.ClickException(str(exc)) from exc
     if as_json:
-        click.echo(json.dumps({"index": str(target), "count": len(data["runs"])}, indent=2))
+        click.echo(json.dumps({"index": str(target), "count": count}, indent=2))
     else:
         click.echo(str(target))
 
 
 @index_group.command("show")
+@click.argument("run_id", required=False)
 @_store_option()
 @_pagination_options
 @click.option(
     "--rebuild",
     is_flag=True,
-    help="Rebuild index.json from runs/ before reading.",
+    help="Rebuild index.json from disk before reading.",
 )
-def index_show_command(store_dir: Path, limit: int, offset: int, rebuild: bool) -> None:
-    """Print paginated entries from index.json (building it if missing)."""
+def index_show_command(
+    run_id: str | None,
+    store_dir: Path,
+    limit: int,
+    offset: int,
+    rebuild: bool,
+) -> None:
+    """Print index.json (paginated store index, or per-run index for RUN_ID)."""
     try:
-        if rebuild:
-            store.rebuild_index(store_dir)
-        page = store.list_index_page(store_dir, limit=limit, offset=offset)
+        if run_id is None:
+            if rebuild:
+                store.rebuild_index(store_dir)
+            page = store.list_index_page(store_dir, limit=limit, offset=offset)
+            click.echo(json.dumps(page.to_dict(), indent=2))
+        else:
+            if rebuild:
+                store.rebuild_run_index(store_dir, run_id)
+            data = store.load_run_index(store_dir, run_id)
+            click.echo(json.dumps(data, indent=2))
     except (FileNotFoundError, ValueError, TypeError, json.JSONDecodeError) as exc:
         raise click.ClickException(str(exc)) from exc
-    click.echo(json.dumps(page.to_dict(), indent=2))

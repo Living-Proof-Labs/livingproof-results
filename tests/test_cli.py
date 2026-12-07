@@ -257,3 +257,21 @@ def test_save_file_list_files_and_path_file_cli(tmp_path):
         ["path", "r-media", "--dir", "--file", "media/walk.mp4", "--store", str(store_dir)],
     )
     assert bad_combo.exit_code != 0
+
+    run_idx_path = runner.invoke(
+        results,
+        ["index", "path", "r-media", "--store", str(store_dir)],
+    )
+    assert run_idx_path.exit_code == 0, run_idx_path.output
+    assert Path(run_idx_path.output.strip()) == store_dir / "runs" / "r-media" / "index.json"
+
+    run_idx_show = runner.invoke(
+        results,
+        ["index", "show", "r-media", "--store", str(store_dir)],
+    )
+    assert run_idx_show.exit_code == 0, run_idx_show.output
+    assert json.loads(run_idx_show.output) == {
+        "id": "r-media",
+        "run": "run.json",
+        "files": ["media/walk.mp4"],
+    }

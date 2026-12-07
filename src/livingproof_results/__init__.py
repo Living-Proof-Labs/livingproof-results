@@ -8,6 +8,17 @@ try:
 except PackageNotFoundError:
     __version__ = "0.1.dev0"
 
-from livingproof_results.store import DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT, Page
+from livingproof_results.store import (
+    DEFAULT_PAGE_LIMIT,
+    MAX_PAGE_LIMIT,
+    Page,
+    StoreUnavailableError,
+)
 
-__all__ = ["DEFAULT_PAGE_LIMIT", "MAX_PAGE_LIMIT", "Page", "__version__"]
+__all__ = [
+    "DEFAULT_PAGE_LIMIT",
+    "MAX_PAGE_LIMIT",
+    "Page",
+    "StoreUnavailableError",
+    "__version__",
+]
