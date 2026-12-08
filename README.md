@@ -33,7 +33,7 @@ flowchart LR
 
 - **Folder layout** (to own): a versioned JSON Schema for the folder, with one `runs/<id>/` folder per run and a derived `index.json`. Each run folder will hold `run.json` and that run's evidence files.
 - **Index** (to own): a versioned JSON Schema that lists runs. Results code will write and rebuild `index.json` from `runs/`, and it will never be stored as the only copy. Pull and assemble will both call that code. The index will stay small: per-run summaries and optionally a thumbnail path, never the media itself.
-- **Store adapter** (to own): a Python interface with two jobs, `push` and `pull`, keyed by run id. Each job will move a whole run folder, `run.json` and its artifacts together. Results will ship a conformance test: pull into an empty folder, and the result must validate against the folder-layout schema, with every artifact listed in each `run.json` present and matching its SHA-256.
+- **Store adapter** (shipped): `livingproof-results` defines the whole-run store API (`save_run`, `load_run`, `list_runs`, `list_runs_page`, `StoreUnavailableError`) and ships the [conformance check](#conformance-check) (`assert_conforms`, `livingproof-results verify`). [livingproof-results-github-actions](https://github.com/Living-Proof-Labs/livingproof-results-github-actions) is the shipped adapter on PyPI: its commands are `stage`, `list` and `load`, and its `action.yml` runs `stage` and then `actions/upload-artifact` to upload a whole run folder, while `load` downloads selected artifacts into the local results folder through `save_run`.
 - **Run result** (to consume): `run.json` will carry its UUIDv7 `id` and an artifact list. Each artifact entry will give its path relative to the run folder, its SHA-256 and its media type. The run-result schema will own that artifact list, and the verifier will write it. Results will consume that schema and check the artifacts against it. `provenance.robot` is optional: when present it names the robot (`name`, matching `^[a-z][a-z0-9-]*$`) and optionally its `distribution` package; runs without it are evidence-only runs. A string `robot` (the placeholder used by earlier fixtures) is no longer accepted; use `{"name": ...}`.
 
 Schemas will ship inside the versioned Python package, so consumers will pin a contract version the same way they pin code.
@@ -80,16 +80,18 @@ A symlink on any listed artifact path, or on any folder above it inside the run,
 
 ## Relationships
 
-[Living Proof](https://github.com/Living-Proof-Labs/livingproof) coordinates writes. [Reporter](https://github.com/Living-Proof-Labs/livingproof-reporter) reads results. [GitHub Actions storage](https://github.com/Living-Proof-Labs/livingproof-results-github-actions) implements the same contract.
+[Living Proof](https://github.com/Living-Proof-Labs/livingproof) coordinates writes. [Reporter](https://github.com/Living-Proof-Labs/livingproof-reporter) reads results. [GitHub Actions storage](https://github.com/Living-Proof-Labs/livingproof-results-github-actions) is the shipped store adapter on PyPI: it provides `stage`, `list` and `load`, and its `action.yml` runs `stage` followed by `actions/upload-artifact` to store whole run folders using `save_run` and `load_run`.
 
-In the planned design:
+In the planned design for the remaining integrations:
 
 - [Verifier](https://github.com/Living-Proof-Labs/livingproof-verifier) will produce the run folders that Results files, including `run.json` and its artifact list. Verifier will have no storage code.
-- [GitHub Actions storage](https://github.com/Living-Proof-Labs/livingproof-results-github-actions) will be the first adapter and will implement the same push and pull contract. GitLab, Firestore and enterprise stores would follow the same pattern.
+- GitLab, Firestore and enterprise stores would follow the same whole-run adapter pattern as [GitHub Actions storage](https://github.com/Living-Proof-Labs/livingproof-results-github-actions).
 - [Reporter](https://github.com/Living-Proof-Labs/livingproof-reporter) will read the folder and `index.json`. It will reach each run's evidence, such as video, through the relative artifact paths in `run.json`. It will never read a remote store directly.
 - [Living Proof](https://github.com/Living-Proof-Labs/livingproof) will be the coordinator. It discovers this package's command through the `livingproof.commands` Python entry point ([plugin docs](https://github.com/Living-Proof-Labs/livingproof/blob/main/docs/plugins.md)). The `capability` group is gone, so plugins mount at the root under their tool name, the same way livingproof-verifier's `verifier` entry becomes `livingproof verifier`. This package's command will be `livingproof results`. It will run the steps in order and refuse contract versions that don't match. This package will never import the umbrella CLI, and CI workflows will call the same commands.
 
 ### Push and pull
+
+[GitHub Actions storage](https://github.com/Living-Proof-Labs/livingproof-results-github-actions) implements push as `stage` plus `actions/upload-artifact` (via `action.yml`), and pull as `load` (alongside `list`).
 
 ```mermaid
 sequenceDiagram
@@ -109,12 +111,12 @@ sequenceDiagram
 
 ## Design decisions
 
-These were agreed in discussion on 2026-12-07. They are the intended design; the parts this repository owns are built, as the status line says.
+These were agreed in discussion on 2026-12-07. They are the intended design; the parts this repository owns and the [GitHub Actions storage](https://github.com/Living-Proof-Labs/livingproof-results-github-actions) adapter are built, as the status line says.
 
 - **The results folder is the interface.** It will also be the default store, using only the filesystem: `runs/<id>/run.json` with that run's evidence files beside it, plus an `index.json` derived from the runs. Results code will build and rebuild `index.json` from `runs/`, and both pull and assemble will call it. Because the index can be rebuilt at any time, it will never be the source of truth.
 - **Each run will have a UUIDv7 id.** UUIDv7 ids are ordered by time, so runs will sort without a lookup. A run file will say what ran and its provenance, but never where it is stored. The results tool will turn the id into a location.
 - **Each run will be a folder named by its id.** `runs/<id>/` will replace the single `runs/<id>.json` file. The folder is the id, and everything inside it is extensible: `run.json` plus evidence files such as video, MCAP recordings and logs. New artifact kinds will need no layout change. `run.json` will list each artifact by its relative path, SHA-256 and media type. Paths will stay relative, so a run will never record where it is stored.
-- **Adapters will push and pull.** Every non-filesystem store will be an adapter with two jobs: push a folder's new runs up, and pull runs back down into the same folder layout. Both will move whole run folders, keyed by id, so repeating either will be safe.
+- **Adapters move whole run folders.** Every non-filesystem store moves whole run folders keyed by id, so repeating an upload or download is safe. [GitHub Actions storage](https://github.com/Living-Proof-Labs/livingproof-results-github-actions) ships this today with `stage` (`action.yml` + `actions/upload-artifact`), `list` and `load`.
 - **The viewer will be static.** The viewer and the evaluator views will be static files in the Living Proof image, delivered as release tarballs rather than npm packages. An assemble step, run through the `livingproof` CLI, will copy them and the results folder into one directory, and will call Results code to write `index.json`. The CLI will serve that directory over HTTP for local viewing, because a browser can't fetch JSON over `file://`. The report Action will publish the same directory to Pages. There will be no server-side code.
 - **Verify and report will be separate.** Verify will be read-only, and report will deploy Pages. Workflows will never request `pull-requests: write`, and results will never go into PR comments.
 - **CI wrappers will stay thin.** CI integrations will only call tested package code, because they will be rewritten for GitLab, CircleCI and others. Contracts will ship as versioned packages with JSON Schemas. The `livingproof` coordinator will refuse mismatched contract versions. (It has no version check today.)
