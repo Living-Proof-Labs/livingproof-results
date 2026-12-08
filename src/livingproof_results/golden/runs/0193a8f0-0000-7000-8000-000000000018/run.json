@@ -49,6 +49,14 @@
       "media_type": "image/png"
     },
     {
+      "id": "trials/walk-hallway/observation/observations.mcap",
+      "role": "observation",
+      "trial": "walk-hallway",
+      "path": "trials/walk-hallway/observation/observations.mcap",
+      "sha256": "3e4ec9ef9c55cb3d0d15c58cd45d8ea277049d76a333ac1fa7c77dd93e2981bc",
+      "media_type": "application/x-mcap"
+    },
+    {
       "id": "trials/walk-hallway/x-vendor-thermal/thermal.bin",
       "role": "x-vendor-thermal",
       "trial": "walk-hallway",

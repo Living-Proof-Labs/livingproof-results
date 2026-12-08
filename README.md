@@ -40,7 +40,9 @@ Schemas will ship inside the versioned Python package, so consumers will pin a c
 
 ## Conformance check
 
-The package ships one golden results folder (`index.json` plus one `runs/<id>/` folder with an evaluator result, an evidence manifest, a media file and one file with an unknown role) and the check every writer and reader runs against it.
+The package ships one golden results folder (`index.json` plus one `runs/<id>/` folder with an evaluator result, an evidence manifest, a media file, an MCAP observation and one file with an unknown role) and the check every writer and reader runs against it.
+
+The reserved artifact role `observation` is a sim or robot recording, such as MCAP; `RunWriter.add_file` requires `trial` for that role.
 
 ```console
 livingproof-results verify <run folder or results folder>

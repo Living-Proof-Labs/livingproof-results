@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
+import hashlib
 import json
 import shutil
 
@@ -21,8 +22,13 @@ from livingproof_results import (
     run_ids,
 )
 from livingproof_results.cli import results
-from livingproof_results.run import RUN_FILE
+from livingproof_results.run import RUN_FILE, schema_errors, verify_run
 from livingproof_results.store import rebuild_index
+
+MCAP_MAGIC = b"\x89MCAP0\r\n"
+_MCAP_HEADER = 0x01
+_MCAP_FOOTER = 0x02
+_MCAP_MESSAGE = 0x05
 
 # The defects issue 18 names; each must have a bad fixture.
 REQUIRED_DEFECTS = {
@@ -65,10 +71,59 @@ def test_golden_run_holds_evaluator_result_evidence_media_and_unknown_role(golde
     assert run.id == GOLDEN_RUN_ID
     roles = {artifact.role for artifact in run.artifacts}
     assert {"evaluator-result", "evidence-manifest", "image"} <= roles
-    known = {"evaluator-result", "evidence-manifest", "image", "video", "log", "file"}
-    assert roles - known, "the golden run needs one file with a role no consumer knows"
+    known = {
+        "evaluator-result",
+        "evidence-manifest",
+        "image",
+        "video",
+        "log",
+        "file",
+        "observation",
+    }
+    assert roles - known == {"x-vendor-thermal"}
     (evaluator,) = run.manifest["evaluators"]
     assert evaluator["artifacts"] == [a.id for a in run.find(role="evaluator-result")]
+
+
+def _mcap_opcodes(data: bytes) -> list[int]:
+    """Walk MCAP records. Returns opcodes when the body is framed and ends on a boundary."""
+    assert data.startswith(MCAP_MAGIC) and data.endswith(MCAP_MAGIC)
+    body = data[len(MCAP_MAGIC) : -len(MCAP_MAGIC)]
+    opcodes: list[int] = []
+    offset = 0
+    while offset < len(body):
+        assert offset + 9 <= len(body), "truncated MCAP record header"
+        opcode = body[offset]
+        length = int.from_bytes(body[offset + 1 : offset + 9], "little")
+        offset += 9 + length
+        assert offset <= len(body), "truncated MCAP record"
+        opcodes.append(opcode)
+    return opcodes
+
+
+def test_golden_run_has_one_mcap_observation(golden):
+    run_dir = golden_run(golden)
+    manifest = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+    observations = [item for item in manifest["artifacts"] if item["role"] == "observation"]
+    assert len(observations) == 1
+    entry = observations[0]
+    relative = "trials/walk-hallway/observation/observations.mcap"
+    assert entry["id"] == relative
+    assert entry["trial"] == "walk-hallway"
+    assert entry["media_type"] == "application/x-mcap"
+    assert entry["path"] == relative
+    payload = (
+        run_dir / "trials" / "walk-hallway" / "observation" / "observations.mcap"
+    ).read_bytes()
+    assert entry["sha256"] == hashlib.sha256(payload).hexdigest()
+    opcodes = _mcap_opcodes(payload)
+    assert opcodes[0] == _MCAP_HEADER
+    assert opcodes[-1] == _MCAP_FOOTER
+    assert _MCAP_MESSAGE in opcodes
+    assert schema_errors(manifest) == []
+    assert verify_run(run_dir).id == GOLDEN_RUN_ID
+    assert_conforms(golden)
+    assert_conforms(run_dir)
 
 
 def test_golden_matches_what_the_writer_and_index_rebuild_produce(golden, tmp_path):

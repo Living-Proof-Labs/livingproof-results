@@ -107,3 +107,73 @@ def test_uuid7_shape_and_order():
     first, second = uuid7(), uuid7()
     assert first[14] == "7" and first[19] in "89ab"
     assert first[:13] <= second[:13]
+
+
+def test_role_observation_is_exported():
+    import livingproof_results as results
+
+    assert results.ROLE_OBSERVATION == "observation"
+    assert "ROLE_OBSERVATION" in results.__all__
+
+
+def test_add_file_records_an_mcap_observation(tmp_path):
+    source = tmp_path / "clip.mcap"
+    payload = b"\x89MCAP0\r\nclip"
+    source.write_bytes(payload)
+    folder = tmp_path / "run"
+    writer = RunWriter(folder)
+    artifact = writer.add_file(source, "observation", trial="t")
+    assert artifact.path == "trials/t/observation/clip.mcap"
+    assert artifact.media_type == "application/x-mcap"
+    assert artifact.sha256 == hashlib.sha256(payload).hexdigest()
+    assert artifact.trial == "t"
+    assert (folder / "trials" / "t" / "observation" / "clip.mcap").read_bytes() == payload
+    assert run.media_type_for("clip.mcap") == "application/x-mcap"
+    assert run.media_type_for("trials/t/observation/clip.mcap") == "application/x-mcap"
+    writer.finish(trial="t", verdict="PASS", started_at="2026-12-07T06:00:00Z")
+    assert run.verify_run(folder).id == writer.id
+
+
+@pytest.mark.parametrize(
+    "trial",
+    [None, "", "   ", "\t", 5],
+    ids=["missing", "empty", "spaces", "tab", "non-string"],
+)
+def test_observation_without_trial_raises_and_writes_nothing(tmp_path, trial):
+    source = tmp_path / "clip.mcap"
+    source.write_bytes(b"\x89MCAP0\r\n")
+    folder = tmp_path / "run"
+    writer = RunWriter(folder)
+    with pytest.raises(ValueError, match="role 'observation' requires trial"):
+        writer.add_file(source, "observation", trial=trial)
+    assert writer.artifacts == []
+    assert [path for path in folder.rglob("*") if path.is_file()] == []
+
+
+@pytest.mark.parametrize(
+    "trial",
+    [None, "", "   ", "\t", 5],
+    ids=["missing", "empty", "spaces", "tab", "non-string"],
+)
+def test_observation_requires_trial_even_when_dest_is_given(tmp_path, trial):
+    source = tmp_path / "clip.mcap"
+    source.write_bytes(b"\x89MCAP0\r\n")
+    folder = tmp_path / "run"
+    writer = RunWriter(folder)
+    with pytest.raises(ValueError, match="role 'observation' requires trial"):
+        writer.add_file(source, "observation", trial=trial, dest="custom/clip.mcap")
+    assert writer.artifacts == []
+    assert not (folder / "custom" / "clip.mcap").exists()
+    assert [path for path in folder.rglob("*") if path.is_file()] == []
+
+
+@pytest.mark.parametrize("role", ["file", "evaluator-result", "x-vendor-thermal"])
+def test_non_observation_role_accepts_a_missing_trial(tmp_path, role):
+    source = tmp_path / "note.bin"
+    source.write_bytes(b"x")
+    folder = tmp_path / "run"
+    writer = RunWriter(folder)
+    artifact = writer.add_file(source, role)
+    assert artifact.role == role
+    assert artifact.trial is None
+    assert (folder / artifact.path).is_file()

@@ -45,8 +45,8 @@ def copy_golden(dest: Path) -> Path:
     """Copy the shipped golden results folder to ``dest`` (which must not exist) and return it.
 
     The copy is the canonical layout: ``index.json`` plus one ``runs/<id>/`` folder whose
-    ``run.json`` lists an evaluator result, an evidence manifest, a media file and one file
-    with a role no consumer knows.
+    ``run.json`` lists an evaluator result, an evidence manifest, a media file, an MCAP
+    observation and one file with a role no consumer knows.
     """
     dest = Path(dest)
     if dest.exists():

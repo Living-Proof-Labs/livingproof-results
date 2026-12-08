@@ -22,6 +22,7 @@ from livingproof_results.conformance import (
     run_ids,
 )
 from livingproof_results.run import (
+    ROLE_OBSERVATION,
     RUN_FORMAT,
     Artifact,
     Run,
@@ -50,6 +51,7 @@ __all__ = [
     "DEFAULT_PAGE_LIMIT",
     "GOLDEN_RUN_ID",
     "MAX_PAGE_LIMIT",
+    "ROLE_OBSERVATION",
     "RUN_FORMAT",
     "Artifact",
     "ConformanceError",
