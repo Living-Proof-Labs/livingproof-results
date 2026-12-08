@@ -5,8 +5,8 @@ import os
 
 import pytest
 
-from conftest import build_run
-from livingproof_results import RunVerificationError, RunWriter, assert_conforms, run
+from conftest import FULL_SIMULATOR, build_run
+from livingproof_results import RunVerificationError, RunWriter, assert_conforms, run, store
 from livingproof_results.run import RUN_FILE, schema_errors, uuid7
 
 
@@ -560,4 +560,83 @@ def test_finish_refuses_observation_trial_mismatch_and_writes_nothing(tmp_path):
     writer.add_file(source, "observation", trial="trial-a")
     with pytest.raises(RunVerificationError, match="trial-a.*trial-b"):
         writer.finish(trial="trial-b", verdict="PASS", started_at="2026-12-07T06:00:00Z")
+    assert not (folder / RUN_FILE).exists()
+
+
+# provenance.simulator (results#45)
+
+
+def _finish_with_provenance(tmp_path, provenance, name="run"):
+    source = tmp_path / f"{name}-a.txt"
+    source.write_text("a", encoding="utf-8")
+    folder = tmp_path / name
+    writer = RunWriter(folder)
+    writer.add_file(source, "log")
+    writer.finish(
+        trial="t",
+        verdict="PASS",
+        started_at="2026-12-07T06:00:00Z",
+        provenance=provenance,
+    )
+    return folder
+
+
+@pytest.mark.parametrize(
+    "provenance",
+    [
+        {"simulator": FULL_SIMULATOR},
+        {"simulator": {"name": "mock"}},
+        {"robot": {"name": "mock"}, "simulator": FULL_SIMULATOR},
+    ],
+    ids=["full", "name-only", "with-robot"],
+)
+def test_finish_writes_provenance_simulator_and_round_trips_through_the_store(tmp_path, provenance):
+    folder = _finish_with_provenance(tmp_path, provenance)
+    written = json.loads((folder / RUN_FILE).read_text(encoding="utf-8"))
+    assert written["provenance"] == provenance
+    assert schema_errors(written) == []
+    assert run.verify_run(folder).manifest["provenance"] == provenance
+    assert_conforms(folder)
+
+    results = tmp_path / "results"
+    stored = store.save_run(results, folder)
+    assert json.loads((stored / RUN_FILE).read_text(encoding="utf-8"))["provenance"] == provenance
+    loaded = store.load_run(results, written["id"], tmp_path / "loaded")
+    assert (loaded / RUN_FILE).read_bytes() == (folder / RUN_FILE).read_bytes()
+    assert run.verify_run(loaded).manifest["provenance"] == provenance
+    assert_conforms(results)
+
+
+def test_finish_without_simulator_writes_no_simulator_key(tmp_path):
+    folder = _finish_with_provenance(tmp_path, {"robot": {"name": "mock"}})
+    written = json.loads((folder / RUN_FILE).read_text(encoding="utf-8"))
+    assert "simulator" not in written["provenance"]
+    assert schema_errors(written) == []
+
+
+@pytest.mark.parametrize(
+    "bad_simulator",
+    [
+        "mock",
+        {},
+        {"name": "Mock"},
+        {"name": "mock\n"},
+        {"name": "mock", "version": ""},
+        {"name": "mock", "entry_point": 1},
+        {"name": "mock", "distribution": ""},
+    ],
+    ids=[
+        "string-instead-of-object",
+        "missing-name",
+        "uppercase-name",
+        "trailing-newline",
+        "empty-version",
+        "non-string-entry-point",
+        "empty-distribution",
+    ],
+)
+def test_finish_refuses_invalid_provenance_simulator_and_writes_nothing(tmp_path, bad_simulator):
+    folder = tmp_path / "run"
+    with pytest.raises(RunVerificationError, match="provenance/simulator"):
+        _finish_with_provenance(tmp_path, {"simulator": bad_simulator})
     assert not (folder / RUN_FILE).exists()
