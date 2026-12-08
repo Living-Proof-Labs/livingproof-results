@@ -167,6 +167,32 @@ def test_schema_rejects_invalid_provenance_robot(bad_robot):
     assert any(p.startswith("schema: provenance/robot") for p in problems), problems
 
 
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("id", "0193a8f0-0000-7000-8000-000000000018"),
+        ("started_at", "2026-12-07T06:00:00Z"),
+        ("started_at", "2026-12-07T06:00:00.5+00:00"),
+    ],
+    ids=["id", "started-at-zulu", "started-at-offset"],
+)
+def test_schema_accepts_id_and_started_at(field, value):
+    manifest = json.loads((GOLDEN_RUN / "run.json").read_text(encoding="utf-8"))
+    manifest[field] = value
+    assert schema_errors(manifest) == []
+
+
+@pytest.mark.parametrize("field", ["id", "started_at"])
+def test_schema_rejects_trailing_newline_on_id_and_started_at(field):
+    manifest = json.loads((GOLDEN_RUN / "run.json").read_text(encoding="utf-8"))
+    manifest[field] = manifest[field] + "\n"
+    problems = schema_errors(manifest)
+    assert any(
+        problem.startswith(f"schema: {field}:") and "does not match" in problem
+        for problem in problems
+    ), problems
+
+
 def test_schema_rejects_sha256_with_trailing_newline():
     manifest = json.loads((GOLDEN_RUN / "run.json").read_text(encoding="utf-8"))
     digest = manifest["artifacts"][0]["sha256"]
