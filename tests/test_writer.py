@@ -397,6 +397,71 @@ def test_add_file_still_copies_an_outside_file_and_honors_dest(tmp_path):
     assert source.stat().st_ino == source_inode
 
 
+@pytest.mark.parametrize(
+    "robot",
+    [
+        {"name": "mock"},
+        {"name": "mock", "distribution": "livingproof-robot"},
+    ],
+    ids=["name-only", "with-distribution"],
+)
+def test_finish_accepts_valid_provenance_robot(tmp_path, robot):
+    from livingproof_results import assert_conforms
+
+    source = tmp_path / "a.txt"
+    source.write_text("a", encoding="utf-8")
+    folder = tmp_path / "run"
+    writer = RunWriter(folder)
+    writer.add_file(source, "log")
+    writer.finish(
+        trial="t",
+        verdict="PASS",
+        started_at="2026-12-07T06:00:00Z",
+        provenance={"robot": robot},
+    )
+    assert run.verify_run(folder).manifest["provenance"]["robot"] == robot
+    assert_conforms(folder)
+
+
+@pytest.mark.parametrize(
+    "bad_robot",
+    [
+        "mock",
+        123,
+        [],
+        {},
+        {"name": ""},
+        {"name": "   "},
+        {"name": "Mock"},
+        {"name": "mock", "distribution": ""},
+    ],
+    ids=[
+        "string",
+        "int",
+        "list",
+        "missing-name",
+        "empty-name",
+        "blank-name",
+        "uppercase-name",
+        "empty-distribution",
+    ],
+)
+def test_finish_refuses_invalid_provenance_robot_and_writes_nothing(tmp_path, bad_robot):
+    source = tmp_path / "a.txt"
+    source.write_text("a", encoding="utf-8")
+    folder = tmp_path / "run"
+    writer = RunWriter(folder)
+    writer.add_file(source, "log")
+    with pytest.raises(RunVerificationError, match="provenance/robot"):
+        writer.finish(
+            trial="t",
+            verdict="PASS",
+            started_at="2026-12-07T06:00:00Z",
+            provenance={"robot": bad_robot},
+        )
+    assert not (folder / RUN_FILE).exists()
+
+
 def test_finish_refuses_observation_trial_mismatch_and_writes_nothing(tmp_path):
     source = tmp_path / "clip.mcap"
     source.write_bytes(b"\x89MCAP0\r\n")

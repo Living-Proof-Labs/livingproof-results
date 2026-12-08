@@ -89,3 +89,67 @@ def test_schema_rejects_observation_path_that_escapes(tmp_path, escaped):
     )
     reported = verify_manifest(run_dir, manifest)
     assert any(f"artifacts/{index}: unsafe path" in problem for problem in reported), reported
+
+
+def test_schema_accepts_run_without_provenance_robot(tmp_path):
+    from livingproof_results import assert_conforms
+
+    root = copy_golden(tmp_path / "golden")
+    run_dir = golden_run(root)
+    manifest = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+    manifest["provenance"].pop("robot", None)
+    (run_dir / "run.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    assert schema_errors(manifest) == []
+    assert verify_run(run_dir).id == manifest["id"]
+    assert_conforms(root)
+
+
+@pytest.mark.parametrize(
+    "robot",
+    [
+        {"name": "mock"},
+        {"name": "unitree-g1", "distribution": "livingproof-unitree-g1"},
+    ],
+    ids=["name-only", "with-distribution"],
+)
+def test_schema_accepts_valid_provenance_robot_through_verify_and_conformance(tmp_path, robot):
+    from livingproof_results import assert_conforms
+
+    root = copy_golden(tmp_path / "golden")
+    run_dir = golden_run(root)
+    manifest = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+    manifest["provenance"]["robot"] = robot
+    (run_dir / "run.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    assert schema_errors(manifest) == []
+    assert verify_run(run_dir).id == manifest["id"]
+    assert_conforms(root)
+
+
+@pytest.mark.parametrize(
+    "bad_robot",
+    [
+        "mock",
+        123,
+        [],
+        {},
+        {"name": ""},
+        {"name": "   "},
+        {"name": "Mock"},
+        {"name": "mock", "distribution": ""},
+    ],
+    ids=[
+        "string",
+        "int",
+        "list",
+        "missing-name",
+        "empty-name",
+        "blank-name",
+        "uppercase-name",
+        "empty-distribution",
+    ],
+)
+def test_schema_rejects_invalid_provenance_robot(bad_robot):
+    manifest = json.loads((GOLDEN_RUN / "run.json").read_text(encoding="utf-8"))
+    manifest["provenance"]["robot"] = bad_robot
+    problems = schema_errors(manifest)
+    assert any(p.startswith("schema: provenance/robot") for p in problems), problems
