@@ -56,13 +56,13 @@ writer.add_file(target, "observation", trial="walk-hallway")
 
 The package ships one golden results folder (`index.json` plus one `runs/<id>/` folder with an evaluator result, an evidence manifest, a media file, an MCAP observation and one file with an unknown role) and the check every writer and reader runs against it.
 
-The reserved artifact role `observation` is a sim or robot recording, such as MCAP; `RunWriter.add_file` requires `trial` for that role, and conformance requires every `observation` entry to have a non-empty `trial` matching the run's `trial.name`.
+The reserved artifact role `observation` is a sim or robot recording, such as MCAP; `RunWriter.add_file` requires `trial` for that role, and conformance requires every `observation` entry to have a non-empty `trial` exactly matching the run's `trial.name`.
 
 ```console
 livingproof-results verify <run folder or results folder>
 ```
 
-For a run folder it checks `run.json` against the shipped schema, every SHA-256, safe relative paths and the `observation` trial rules. For a results folder it checks every run that way, plus run ids against their folder names, duplicate run ids and that `index.json` matches the index derived from `runs/`. It exits 1 and lists each problem when the folder does not conform.
+For a run folder it checks `run.json` against the shipped schema, every SHA-256, safe relative paths and the `observation` trial rules (a non-empty trial exactly matching the run's `trial.name`). For a results folder it checks every run that way, plus run ids against their folder names, duplicate run ids and that `index.json` matches the index derived from `runs/`. It exits 1 and lists each problem when the folder does not conform.
 
 In Python tests:
 

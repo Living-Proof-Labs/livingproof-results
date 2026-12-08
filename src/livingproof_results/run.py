@@ -503,7 +503,8 @@ def observation_trial_problems(manifest: Mapping[str, Any]) -> list[str]:
             problems.append(
                 f"artifacts/{index}: role {ROLE_OBSERVATION!r} requires a non-empty trial"
             )
-        elif isinstance(run_trial, str) and run_trial.strip() and obs_trial != run_trial:
+        # Exact match whenever the run trial name is a string, including whitespace-only.
+        elif isinstance(run_trial, str) and obs_trial != run_trial:
             problems.append(
                 f"artifacts/{index}: role {ROLE_OBSERVATION!r} trial {obs_trial!r} "
                 f"does not match run trial {run_trial!r}"

@@ -201,6 +201,14 @@ def test_cli_verify_fails_each_bad_fixture_with_its_error(tmp_path, name):
     assert BAD_FIXTURES[name] in result.output
 
 
+@pytest.mark.parametrize("name", ["observation-without-trial", "observation-trial-mismatch"])
+def test_cli_verify_run_folder_fails_observation_trial_defects(tmp_path, name):
+    run_folder = golden_run(make_bad_fixture(name, tmp_path / name))
+    result = _invoke("verify", str(run_folder))
+    assert result.exit_code == 1
+    assert BAD_FIXTURES[name] in result.output
+
+
 def test_results_folder_without_index_or_with_stray_entries_fails(golden):
     (golden / "index.json").unlink()
     assert "index.json must be a regular file" in conformance_problems(golden)
@@ -251,6 +259,25 @@ def test_conformance_flags_empty_observation_trial(golden, trial):
     result = _invoke("verify", str(golden))
     assert result.exit_code == 1
     assert f"artifacts/{idx}" in result.output
+
+
+def test_whitespace_only_run_trial_name_fails_conformance_and_verify(golden):
+    run_dir = golden_run(golden)
+    manifest = json.loads((run_dir / RUN_FILE).read_text(encoding="utf-8"))
+    manifest["trial"]["name"] = "   "
+    (run_dir / RUN_FILE).write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+
+    problems = conformance_problems(run_dir)
+    assert any(
+        "role 'observation'" in problem
+        and "trial 'walk-hallway'" in problem
+        and "does not match run trial '   '" in problem
+        for problem in problems
+    ), problems
+    result = _invoke("verify", str(run_dir))
+    assert result.exit_code == 1
+    assert "trial 'walk-hallway'" in result.output
+    assert "does not match run trial '   '" in result.output
 
 
 def test_conformance_flags_observation_trial_mismatch_with_both_names(golden):
