@@ -1,0 +1,41 @@
+{
+  "repository": "livingproof-results",
+  "title": "Living Proof Results",
+  "kind": "cli",
+  "program": "livingproof-results",
+  "contract_sections": [
+    "Contracts",
+    "Conformance check"
+  ],
+  "schemas": [
+    "src/livingproof_results/schema/run.schema.json"
+  ],
+  "api_modules": [
+    "src/livingproof_results/store.py",
+    "src/livingproof_results/conformance.py"
+  ],
+  "contract_see_also": [
+    {
+      "title": "GitHub Actions results storage",
+      "url": "https://docs.livingprooflabs.com/livingproof-results-github-actions/",
+      "scope": "the shipped store adapter that implements this storage interface."
+    }
+  ],
+  "related": [
+    {
+      "title": "GitHub Actions results storage",
+      "url": "https://docs.livingprooflabs.com/livingproof-results-github-actions/",
+      "scope": "Stores and retrieves results as GitHub Actions artifacts."
+    },
+    {
+      "title": "Living Proof Verifier",
+      "url": "https://docs.livingprooflabs.com/livingproof-verifier/",
+      "scope": "Produces verification results and evidence."
+    },
+    {
+      "title": "Living Proof Reporter",
+      "url": "https://docs.livingprooflabs.com/livingproof-reporter/",
+      "scope": "Displays stored results in a browser."
+    }
+  ]
+}
