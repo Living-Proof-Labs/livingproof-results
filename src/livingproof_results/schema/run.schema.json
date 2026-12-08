@@ -34,7 +34,7 @@
           "properties": {
             "name": {
               "type": "string",
-              "pattern": "^[a-z][a-z0-9-]*$"
+              "pattern": "^[a-z][a-z0-9-]*$(?!\\n)"
             },
             "distribution": {
               "type": "string",
@@ -82,7 +82,7 @@
             "type": "string",
             "pattern": "^(?!/)(?!run\\.json$)(?!.*\\\\)(?!.*//)(?!(.*/)?\\.\\.?(/|$))[^\\u0000]*[^/\\u0000]$"
           },
-          "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+          "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$(?!\\n)"},
           "media_type": {"type": "string", "pattern": "^[A-Za-z0-9!#$&^_.+-]+/[A-Za-z0-9!#$&^_.+-]+"}
         }
       }

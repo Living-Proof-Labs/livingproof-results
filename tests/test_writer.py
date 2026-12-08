@@ -434,6 +434,12 @@ def test_finish_accepts_valid_provenance_robot(tmp_path, robot):
         {"name": "   "},
         {"name": "Mock"},
         {"name": "mock", "distribution": ""},
+        {"name": "mock\n"},
+        {"name": 1},
+        {"name": "mock", "distribution": 1},
+        {"name": "mock_bot"},
+        {"name": "1mock"},
+        None,
     ],
     ids=[
         "string",
@@ -444,6 +450,12 @@ def test_finish_accepts_valid_provenance_robot(tmp_path, robot):
         "blank-name",
         "uppercase-name",
         "empty-distribution",
+        "trailing-newline",
+        "non-string-name",
+        "non-string-distribution",
+        "underscore",
+        "leading-digit",
+        "null",
     ],
 )
 def test_finish_refuses_invalid_provenance_robot_and_writes_nothing(tmp_path, bad_robot):
@@ -460,6 +472,50 @@ def test_finish_refuses_invalid_provenance_robot_and_writes_nothing(tmp_path, ba
             provenance={"robot": bad_robot},
         )
     assert not (folder / RUN_FILE).exists()
+
+
+def test_finish_refuses_sha256_with_trailing_newline_and_writes_nothing(tmp_path, monkeypatch):
+    source = tmp_path / "a.txt"
+    source.write_text("a", encoding="utf-8")
+    real_sha256 = run.sha256_file
+
+    def sha256_with_trailing_newline(path, *, follow_symlinks=True):
+        return real_sha256(path, follow_symlinks=follow_symlinks) + "\n"
+
+    monkeypatch.setattr(run, "sha256_file", sha256_with_trailing_newline)
+    folder = tmp_path / "run"
+    writer = RunWriter(folder)
+    writer.add_file(source, "log")
+    with pytest.raises(RunVerificationError, match="sha256") as raised:
+        writer.finish(trial="t", verdict="PASS", started_at="2026-12-07T06:00:00Z")
+    assert not (folder / RUN_FILE).exists()
+    assert any("does not match" in problem for problem in raised.value.problems), (
+        raised.value.problems
+    )
+
+
+@pytest.mark.parametrize(
+    "robot",
+    [
+        {"name": "mock", "distribution": "  "},
+        {"name": "mock", "vendor": "acme"},
+    ],
+    ids=["spaces-only-distribution", "unknown-key"],
+)
+def test_finish_keeps_spaces_only_distribution_and_unknown_robot_keys(tmp_path, robot):
+    source = tmp_path / "a.txt"
+    source.write_text("a", encoding="utf-8")
+    folder = tmp_path / "run"
+    writer = RunWriter(folder)
+    writer.add_file(source, "log")
+    writer.finish(
+        trial="t",
+        verdict="PASS",
+        started_at="2026-12-07T06:00:00Z",
+        provenance={"robot": robot},
+    )
+    assert run.verify_run(folder).manifest["provenance"]["robot"] == robot
+    assert_conforms(folder)
 
 
 def test_finish_refuses_observation_trial_mismatch_and_writes_nothing(tmp_path):
