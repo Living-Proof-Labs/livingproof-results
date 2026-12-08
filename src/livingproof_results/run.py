@@ -478,12 +478,38 @@ class RunWriter:
             trial=trial, verdict=verdict, started_at=started_at, provenance=provenance
         )
         problems = verify_manifest(self.folder, manifest)
+        problems.extend(observation_trial_problems(manifest))
         if problems:
             raise RunVerificationError(self.folder, problems)
         target = self.folder / RUN_FILE
         write_json_atomic(target, manifest)
         self._finished = True
         return target
+
+
+def observation_trial_problems(manifest: Mapping[str, Any]) -> list[str]:
+    """Return conformance and writer problems for ``observation`` artifact trial fields."""
+    artifacts = manifest.get("artifacts")
+    if not isinstance(artifacts, list):
+        return []
+    trial_obj = manifest.get("trial")
+    run_trial = trial_obj.get("name") if isinstance(trial_obj, Mapping) else None
+    problems: list[str] = []
+    for index, entry in enumerate(artifacts):
+        if not isinstance(entry, Mapping) or entry.get("role") != ROLE_OBSERVATION:
+            continue
+        obs_trial = entry.get("trial")
+        if not isinstance(obs_trial, str) or not obs_trial.strip():
+            problems.append(
+                f"artifacts/{index}: role {ROLE_OBSERVATION!r} requires a non-empty trial"
+            )
+        # Exact match whenever the run trial name is a string, including whitespace-only.
+        elif isinstance(run_trial, str) and obs_trial != run_trial:
+            problems.append(
+                f"artifacts/{index}: role {ROLE_OBSERVATION!r} trial {obs_trial!r} "
+                f"does not match run trial {run_trial!r}"
+            )
+    return problems
 
 
 def _listed_files(folder: Path) -> set[str]:

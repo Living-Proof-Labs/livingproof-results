@@ -8,7 +8,12 @@ from typing import Any
 import click
 
 from livingproof_results import __version__, conformance, store
-from livingproof_results.run import RunVerificationError, schema_text, verify_run
+from livingproof_results.run import (
+    RunVerificationError,
+    observation_trial_problems,
+    schema_text,
+    verify_run,
+)
 
 
 def _store_option(*, must_exist: bool = False) -> Any:
@@ -89,8 +94,9 @@ def verify_command(folder: Path, as_json: bool) -> None:
     """Verify a run folder or a whole results folder against the run.json contract.
 
     A run folder (it holds run.json) is checked against the shipped schema, safe relative
-    paths and every SHA-256. A results folder (runs/ and index.json) checks every run that
-    way, plus run ids against their folders, duplicate ids and the derived index.json.
+    paths, every SHA-256 and the observation trial rules. A results folder (runs/ and
+    index.json) checks every run that way, plus run ids against their folders, duplicate
+    ids and the derived index.json.
     """
     if conformance.is_results_folder(folder):
         problems = conformance.conformance_problems(folder)
@@ -108,6 +114,11 @@ def verify_command(folder: Path, as_json: bool) -> None:
         run = verify_run(folder)
     except _ERRORS as exc:
         raise _fail(exc) from exc
+    # verify_run stays lenient for readers. This command still applies the observation
+    # trial rules, the same ones conformance checks on a run folder.
+    trial_problems = observation_trial_problems(run.manifest)
+    if trial_problems:
+        raise _fail(RunVerificationError(folder, trial_problems))
     if as_json:
         click.echo(json.dumps({"id": run.id, "folder": str(folder), "ok": True}, indent=2))
     else:

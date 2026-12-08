@@ -460,3 +460,14 @@ def test_finish_refuses_invalid_provenance_robot_and_writes_nothing(tmp_path, ba
             provenance={"robot": bad_robot},
         )
     assert not (folder / RUN_FILE).exists()
+
+
+def test_finish_refuses_observation_trial_mismatch_and_writes_nothing(tmp_path):
+    source = tmp_path / "clip.mcap"
+    source.write_bytes(b"\x89MCAP0\r\n")
+    folder = tmp_path / "run"
+    writer = RunWriter(folder)
+    writer.add_file(source, "observation", trial="trial-a")
+    with pytest.raises(RunVerificationError, match="trial-a.*trial-b"):
+        writer.finish(trial="trial-b", verdict="PASS", started_at="2026-12-07T06:00:00Z")
+    assert not (folder / RUN_FILE).exists()
