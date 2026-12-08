@@ -23,7 +23,12 @@ from importlib.resources import as_file, files
 from pathlib import Path
 from typing import Any
 
-from livingproof_results.run import RUN_FILE, read_manifest, verify_manifest
+from livingproof_results.run import (
+    RUN_FILE,
+    observation_trial_problems,
+    read_manifest,
+    verify_manifest,
+)
 from livingproof_results.store import RUN_ID_PATTERN, CorruptRunWarning, derived_index
 
 GOLDEN_RESOURCE = "golden"
@@ -172,6 +177,22 @@ def _stale_index(root: Path) -> None:
     (root / INDEX_FILE).write_text(json.dumps(index, indent=2) + "\n", encoding="utf-8")
 
 
+def _observation_without_trial(root: Path) -> None:
+    def change(manifest: dict[str, Any]) -> None:
+        (entry,) = [a for a in manifest["artifacts"] if a["role"] == "observation"]
+        entry.pop("trial", None)
+
+    _edit_manifest(golden_run(root), change)
+
+
+def _observation_trial_mismatch(root: Path) -> None:
+    def change(manifest: dict[str, Any]) -> None:
+        (entry,) = [a for a in manifest["artifacts"] if a["role"] == "observation"]
+        entry["trial"] = "other-trial"
+
+    _edit_manifest(golden_run(root), change)
+
+
 _MUTATIONS: dict[str, Callable[[Path], None]] = {
     "tampered-hash": _tampered_hash,
     "missing-file": _missing_file,
@@ -186,6 +207,8 @@ _MUTATIONS: dict[str, Callable[[Path], None]] = {
     "duplicate-run-ids": _duplicate_run_ids,
     "schema-violation": _schema_violation,
     "stale-index": _stale_index,
+    "observation-without-trial": _observation_without_trial,
+    "observation-trial-mismatch": _observation_trial_mismatch,
 }
 
 BAD_FIXTURES: dict[str, str] = {
@@ -202,6 +225,8 @@ BAD_FIXTURES: dict[str, str] = {
     "duplicate-run-ids": "duplicate run id",
     "schema-violation": "schema: format",
     "stale-index": "index.json does not match",
+    "observation-without-trial": "role 'observation' requires a non-empty trial",
+    "observation-trial-mismatch": "does not match run trial",
 }
 """Each bad fixture name and the text its conformance problem must contain."""
 
@@ -228,7 +253,9 @@ def _run_problems(folder: Path) -> list[str]:
     except (OSError, ValueError) as exc:
         problems = getattr(exc, "problems", None)
         return list(problems) if problems else [str(exc)]
-    return verify_manifest(folder, manifest)
+    problems = verify_manifest(folder, manifest)
+    problems.extend(observation_trial_problems(manifest))
+    return problems
 
 
 def _results_problems(root: Path) -> list[str]:
