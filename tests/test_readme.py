@@ -25,3 +25,16 @@ def test_readme_describes_shipped_github_actions_store_adapter():
             lower = line.lower()
             assert "planned" not in lower, line
             assert "will be" not in lower, line
+
+
+def test_readme_documents_provenance_simulator_next_to_robot():
+    text = (ROOT / "README.md").read_text(encoding="utf-8")
+    lines = text.splitlines()
+    robot = next(i for i, line in enumerate(lines) if "`provenance.robot` is optional" in line)
+    simulator = next(
+        i for i, line in enumerate(lines) if "`provenance.simulator` is optional" in line
+    )
+    assert simulator == robot + 1
+    for term in ("`name`", "`distribution`", "`version`", "`entry_point`", "`module:attr`"):
+        assert term in lines[simulator], term
+    assert "^[a-z][a-z0-9-]*$(?!\\n)" in lines[simulator]

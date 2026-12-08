@@ -50,6 +50,33 @@
               "type": "string"
             }
           ]
+        },
+        "simulator": {
+          "description": "Optional simulator that ran the trial. Absent when no simulator ran.",
+          "type": "object",
+          "required": ["name"],
+          "properties": {
+            "name": {
+              "description": "Simulator name, as passed to the verifier.",
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]*$(?!\\n)"
+            },
+            "distribution": {
+              "description": "Python distribution that provides the simulator.",
+              "type": "string",
+              "minLength": 1
+            },
+            "version": {
+              "description": "Installed version of that distribution.",
+              "type": "string",
+              "minLength": 1
+            },
+            "entry_point": {
+              "description": "The module:attr value of the simulator's livingproof.sims entry point.",
+              "type": "string",
+              "minLength": 1
+            }
+          }
         }
       }
     },

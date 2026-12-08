@@ -11,6 +11,13 @@ GOLDEN_STORE = ROOT / "src" / "livingproof_results" / "golden"
 GOLDEN_RUN = GOLDEN_STORE / "runs" / GOLDEN_RUN_ID
 # v2.4.0 golden run, the last release before provenance.robot became an object.
 LEGACY_GOLDEN_RUN = ROOT / "tests" / "fixtures" / "legacy-golden-run"
+# The provenance.simulator a verifier records for the mock simulator (results#45).
+FULL_SIMULATOR = {
+    "name": "mock",
+    "distribution": "livingproof-sim",
+    "version": "1.2.0",
+    "entry_point": "livingproof_sim.contract:FakeSimulator",
+}
 
 
 def build_run(base: Path, *, name: str = "run", run_id: str | None = None) -> Path:
