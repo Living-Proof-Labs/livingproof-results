@@ -33,7 +33,7 @@ def build_run(base: Path, *, name: str = "run", run_id: str | None = None) -> Pa
         trial="walk-hallway",
         verdict="PASS",
         started_at="2026-12-07T06:00:00Z",
-        provenance={"robot": "fixture-bot"},
+        provenance={"robot": {"name": "fixture-bot"}},
     )
     return folder
 

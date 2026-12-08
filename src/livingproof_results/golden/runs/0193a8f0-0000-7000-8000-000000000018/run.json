@@ -8,7 +8,9 @@
   "started_at": "2026-12-07T06:00:00Z",
   "provenance": {
     "verifier": "livingproof-verifier golden fixture",
-    "robot": "fixture-bot"
+    "robot": {
+      "name": "fixture-bot"
+    }
   },
   "evaluators": [
     {
