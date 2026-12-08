@@ -6,7 +6,7 @@ import os
 import pytest
 
 from conftest import build_run
-from livingproof_results import RunVerificationError, RunWriter, run
+from livingproof_results import RunVerificationError, RunWriter, assert_conforms, run
 from livingproof_results.run import RUN_FILE, schema_errors, uuid7
 
 
@@ -177,3 +177,221 @@ def test_non_observation_role_accepts_a_missing_trial(tmp_path, role):
     assert artifact.role == role
     assert artifact.trial is None
     assert (folder / artifact.path).is_file()
+
+
+def _tree(folder):
+    return {path.relative_to(folder).as_posix() for path in folder.rglob("*")}
+
+
+@pytest.mark.parametrize(
+    ("name", "role", "evaluator", "trial", "relative"),
+    [
+        ("note.txt", "log", None, None, "log/note.txt"),
+        ("report.txt", "file", None, None, "report.txt"),
+        ("frames.bin", "x-thermal", "thermal", None, "evaluators/thermal/x-thermal/frames.bin"),
+        ("clip.mp4", "video", None, "walk-hallway", "trials/walk-hallway/video/clip.mp4"),
+        (
+            "walk-hallway.json",
+            "evaluator-result",
+            "scenario",
+            "walk-hallway",
+            "evaluators/scenario/walk-hallway.json",
+        ),
+    ],
+    ids=["plain", "file", "evaluator", "trial", "evaluator-result"],
+)
+def test_target_path_matches_add_file_layout(tmp_path, name, role, evaluator, trial, relative):
+    folder = tmp_path / "run"
+    writer = RunWriter(folder)
+    target = writer.target_path(name, role, evaluator=evaluator, trial=trial)
+    expected = folder.joinpath(*relative.split("/"))
+    assert target.is_absolute()
+    assert target == expected
+    assert target.parent.is_dir()
+    assert not target.exists()
+    assert writer.artifacts == []
+    assert writer.target_path(name, role, evaluator=evaluator, trial=trial) == target
+
+    payload = b"payload-" + name.encode()
+    target.write_bytes(payload)
+    inode = target.stat().st_ino
+    artifact = writer.add_file(target, role, evaluator=evaluator, trial=trial)
+    assert artifact.path == relative
+    assert target.relative_to(folder).as_posix() == artifact.path
+    assert target.stat().st_ino == inode
+    assert target.read_bytes() == payload
+
+    outside = tmp_path / "outside" / name
+    outside.parent.mkdir()
+    outside.write_bytes(payload)
+    other = RunWriter(tmp_path / "copied")
+    copied = other.add_file(outside, role, evaluator=evaluator, trial=trial)
+    assert copied.path == artifact.path == relative
+    assert (tmp_path / "copied").joinpath(*relative.split("/")).read_bytes() == payload
+
+
+def test_add_file_registers_target_path_without_copying(tmp_path, monkeypatch):
+    folder = tmp_path / "run"
+    writer = RunWriter(folder)
+    target = writer.target_path("observations.mcap", "observation", trial="walk-hallway")
+    payload = b"\x89MCAP0\r\nrecording"
+    target.write_bytes(payload)
+    inode = (target.stat().st_dev, target.stat().st_ino)
+
+    def refuse_copy(source, dest):
+        raise AssertionError(f"copy routine called for {source} -> {dest}")
+
+    monkeypatch.setattr(run, "_copy_file", refuse_copy)
+    artifact = writer.add_file(target, "observation", trial="walk-hallway")
+    assert (target.stat().st_dev, target.stat().st_ino) == inode
+    assert artifact.path == "trials/walk-hallway/observation/observations.mcap"
+    assert artifact.path == target.relative_to(folder).as_posix()
+    assert artifact.sha256 == hashlib.sha256(payload).hexdigest()
+    assert artifact.media_type == "application/x-mcap"
+    assert artifact.trial == "walk-hallway"
+    writer.finish(trial="walk-hallway", verdict="PASS", started_at="2026-12-07T06:00:00Z")
+    manifest = json.loads((folder / RUN_FILE).read_text(encoding="utf-8"))
+    (entry,) = manifest["artifacts"]
+    assert entry["sha256"] == artifact.sha256
+    assert entry["media_type"] == "application/x-mcap"
+    assert entry["path"] == artifact.path
+    assert run.verify_run(folder).id == writer.id
+    assert_conforms(folder)
+
+
+@pytest.mark.parametrize(
+    ("name", "role", "evaluator", "trial"),
+    [
+        ("..", "log", None, None),
+        ("../out.txt", "log", None, None),
+        ("nested/file.txt", "log", None, None),
+        ("a\\b.txt", "log", None, None),
+        ("/abs.txt", "log", None, None),
+        ("x.txt", "log", "..", None),
+        ("x.txt", "log", "a/b", None),
+        ("x.txt", "log", "a\\b", None),
+        ("x.txt", "log", None, ".."),
+        ("x.txt", "log", None, "a/../../etc"),
+        ("x.txt", "log", None, "a\\b"),
+        ("x.txt", "..", None, None),
+    ],
+    ids=[
+        "name-dotdot",
+        "name-dotdot-slash",
+        "name-slash",
+        "name-backslash",
+        "name-absolute",
+        "evaluator-dotdot",
+        "evaluator-slash",
+        "evaluator-backslash",
+        "trial-dotdot",
+        "trial-slash",
+        "trial-backslash",
+        "role-dotdot",
+    ],
+)
+def test_target_path_refuses_unsafe_names(tmp_path, name, role, evaluator, trial):
+    folder = tmp_path / "run"
+    writer = RunWriter(folder)
+    before = _tree(folder)
+    with pytest.raises(ValueError):
+        writer.target_path(name, role, evaluator=evaluator, trial=trial)
+    assert _tree(folder) == before
+    assert writer.artifacts == []
+    assert not (tmp_path / "out.txt").exists()
+    assert not (tmp_path / "abs.txt").exists()
+
+
+def test_target_path_refuses_a_symlink_escape(tmp_path):
+    folder = tmp_path / "run"
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    writer = RunWriter(folder)
+    try:
+        os.symlink(outside, folder / "evaluators")
+    except (OSError, NotImplementedError) as exc:
+        raise OSError(
+            "Cannot make the symlink escape here: this platform or account "
+            f"cannot create symlinks ({exc})."
+        ) from exc
+    before = _tree(folder)
+    before_outside = _tree(outside)
+    with pytest.raises(ValueError, match="escapes|symlink"):
+        writer.target_path("x.txt", "log", evaluator="thermal")
+    assert _tree(folder) == before
+    assert _tree(outside) == before_outside
+    assert writer.artifacts == []
+
+
+def test_target_path_refuses_a_registered_path(tmp_path):
+    source = tmp_path / "a.txt"
+    source.write_bytes(b"a")
+    folder = tmp_path / "run"
+    writer = RunWriter(folder)
+    writer.add_file(source, "log")
+    before = _tree(folder)
+    with pytest.raises(ValueError, match="already registered"):
+        writer.target_path("a.txt", "log")
+    assert _tree(folder) == before
+    assert len(writer.artifacts) == 1
+
+
+@pytest.mark.parametrize("trial", [None, "", "  "], ids=["missing", "empty", "spaces"])
+def test_target_path_refuses_observation_without_trial(tmp_path, trial):
+    folder = tmp_path / "run"
+    writer = RunWriter(folder)
+    before = _tree(folder)
+    with pytest.raises(ValueError, match="role 'observation' requires trial"):
+        writer.target_path("observations.mcap", "observation", trial=trial)
+    assert _tree(folder) == before
+    assert writer.artifacts == []
+
+
+def test_target_path_refuses_a_finished_writer(tmp_path):
+    source = tmp_path / "a.txt"
+    source.write_text("a", encoding="utf-8")
+    folder = tmp_path / "run"
+    writer = RunWriter(folder)
+    writer.add_file(source, "log")
+    writer.finish(trial="t", verdict="PASS", started_at="2026-12-07T06:00:00Z")
+    before = _tree(folder)
+    with pytest.raises(RuntimeError, match="finished"):
+        writer.target_path("more.txt", "log")
+    assert _tree(folder) == before
+    assert len(writer.artifacts) == 1
+
+
+@pytest.mark.parametrize("role", ["", 5], ids=["empty", "non-string"])
+def test_target_path_refuses_a_blank_role(tmp_path, role):
+    folder = tmp_path / "run"
+    writer = RunWriter(folder)
+    before = _tree(folder)
+    with pytest.raises(ValueError, match="role must be a non-empty string"):
+        writer.target_path("a.txt", role)
+    assert _tree(folder) == before
+    assert writer.artifacts == []
+
+
+def test_add_file_still_copies_an_outside_file_and_honors_dest(tmp_path):
+    source = tmp_path / "outside.txt"
+    payload = b"outside-bytes"
+    source.write_bytes(payload)
+    source_inode = source.stat().st_ino
+    folder = tmp_path / "run"
+    writer = RunWriter(folder)
+
+    copied = writer.add_file(source, "log")
+    placed = folder.joinpath(*copied.path.split("/"))
+    assert copied.path == "log/outside.txt"
+    assert placed.read_bytes() == payload
+    assert placed.stat().st_ino != source_inode
+    assert source.read_bytes() == payload
+    assert source.stat().st_ino == source_inode
+
+    custom = writer.add_file(source, "notes", dest="custom/place.txt")
+    assert custom.path == "custom/place.txt"
+    assert custom.role == "notes"
+    assert (folder / "custom" / "place.txt").read_bytes() == payload
+    assert (folder / "custom" / "place.txt").stat().st_ino != source_inode
+    assert not (folder / "notes" / "outside.txt").exists()
+    assert source.stat().st_ino == source_inode

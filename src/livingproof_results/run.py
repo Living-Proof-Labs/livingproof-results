@@ -288,7 +288,9 @@ class Artifact:
 class RunWriter:
     """Build a run folder: add files by role, then ``finish()`` writes ``run.json`` last.
 
-    Results computes each file's relative path, SHA-256 and media type.
+    Results computes each file's relative path, SHA-256 and media type. To write a
+    large file in place, call :meth:`target_path`, write to that path, then
+    :meth:`add_file` to register it without a copy.
     """
 
     def __init__(self, folder: Path, *, run_id: str | None = None) -> None:
@@ -310,6 +312,68 @@ class RunWriter:
         if self._finished:
             raise RuntimeError("This run has been finished; run.json is already written.")
 
+    def _prepare_destination(
+        self,
+        name: str,
+        role: str,
+        *,
+        evaluator: str | None = None,
+        trial: str | None = None,
+        dest: str | None = None,
+        source: Path | None = None,
+    ) -> tuple[str, Path]:
+        """Validate a placement and return ``(relative path, path inside the run folder)``.
+
+        Shared by :meth:`add_file` and :meth:`target_path` so the checks and the default
+        layout cannot drift. Creates nothing and registers nothing. ``source``, when
+        given, must be a file; that check stays between the role rules and path
+        resolution, so a missing source still raises before an unsafe path does.
+        """
+        self._require_open()
+        if not isinstance(role, str) or not role:
+            raise ValueError("role must be a non-empty string.")
+        # Blank and non-string trials are missing. Checked before a copy, an in-place
+        # registration, or a parent folder is created, including when dest is set.
+        if role == ROLE_OBSERVATION and (not isinstance(trial, str) or not trial.strip()):
+            raise ValueError(f"role {ROLE_OBSERVATION!r} requires trial; got trial={trial!r}.")
+        if source is not None and not source.is_file():
+            raise FileNotFoundError(f"Source file does not exist: {source}")
+        relative = (
+            dest
+            if dest is not None
+            else default_layout(name, role, evaluator=evaluator, trial=trial)
+        )
+        target = resolve_in_folder(self.folder, relative)
+        if relative in self._paths:
+            raise ValueError(f"Path {relative!r} is already registered in this run.")
+        return relative, target
+
+    def target_path(
+        self,
+        name: str,
+        role: str,
+        *,
+        evaluator: str | None = None,
+        trial: str | None = None,
+    ) -> Path:
+        """Return the absolute path where :meth:`add_file` would place ``name``.
+
+        The path is the one :meth:`add_file` uses with no ``dest`` for the same
+        ``name``, ``role``, ``evaluator`` and ``trial``. The parent folder is
+        created. No file is written and nothing is registered.
+
+        Write the file at the returned path, then pass that path to :meth:`add_file`
+        to record it in place (no copy).
+        """
+        _relative, target = self._prepare_destination(
+            name,
+            role,
+            evaluator=evaluator,
+            trial=trial,
+        )
+        target.parent.mkdir(parents=True, exist_ok=True)
+        return target.absolute()
+
     def add_file(
         self,
         source: Path,
@@ -322,27 +386,19 @@ class RunWriter:
     ) -> Artifact:
         """Copy ``source`` into the run folder and register it with ``role``.
 
-        Without ``dest`` the default layout picks the path. ``source`` may already be the
-        file at ``dest`` inside the folder, in which case it is registered in place.
+        Without ``dest`` the default layout picks the path. ``source`` may already be
+        the file at that path (the path :meth:`target_path` returned, or ``dest``),
+        in which case it is registered in place and not copied.
         """
-        self._require_open()
         source = Path(source)
-        if not isinstance(role, str) or not role:
-            raise ValueError("role must be a non-empty string.")
-        # Blank and non-string trials are missing. Checked before a copy or an in-place
-        # registration, including when dest is set.
-        if role == ROLE_OBSERVATION and (not isinstance(trial, str) or not trial.strip()):
-            raise ValueError(f"role {ROLE_OBSERVATION!r} requires trial; got trial={trial!r}.")
-        if not source.is_file():
-            raise FileNotFoundError(f"Source file does not exist: {source}")
-        relative = (
-            dest
-            if dest is not None
-            else default_layout(source.name, role, evaluator=evaluator, trial=trial)
+        relative, target = self._prepare_destination(
+            source.name,
+            role,
+            evaluator=evaluator,
+            trial=trial,
+            dest=dest,
+            source=source,
         )
-        target = resolve_in_folder(self.folder, relative)
-        if relative in self._paths:
-            raise ValueError(f"Path {relative!r} is already registered in this run.")
         identifier = artifact_id if artifact_id is not None else relative
         if identifier in self._artifacts:
             raise ValueError(f"Artifact id {identifier!r} is already registered in this run.")
