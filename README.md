@@ -38,6 +38,20 @@ flowchart LR
 
 Schemas will ship inside the versioned Python package, so consumers will pin a contract version the same way they pin code.
 
+## Writer
+
+`RunWriter` builds one run folder. `add_file` copies a file in and records its role, SHA-256 and media type. `finish()` writes `run.json` last.
+
+A large recording can be written in place, so it is not copied a second time. `target_path` returns the absolute path `add_file` (with no `dest`) would use for that name, role, evaluator and trial, and it creates the parent folder. It writes no file and registers nothing. Write the bytes there, then call `add_file` on that path. The file is registered in place.
+
+```python
+target = writer.target_path("observations.mcap", "observation", trial="walk-hallway")
+# producer writes the MCAP straight to target
+writer.add_file(target, "observation", trial="walk-hallway")
+```
+
+`observation` requires a non-blank `trial`, here and in `add_file`. An unsafe name, a path already registered in the run, or a finished writer raises, and that call leaves no file behind.
+
 ## Conformance check
 
 The package ships one golden results folder (`index.json` plus one `runs/<id>/` folder with an evaluator result, an evidence manifest, a media file, an MCAP observation and one file with an unknown role) and the check every writer and reader runs against it.
