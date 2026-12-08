@@ -36,6 +36,8 @@ flowchart LR
 - **Store adapter** (shipped): `livingproof-results` defines the whole-run store API (`save_run`, `load_run`, `list_runs`, `list_runs_page`, `StoreUnavailableError`) and ships the [conformance check](#conformance-check) (`assert_conforms`, `livingproof-results verify`). [livingproof-results-github-actions](https://github.com/Living-Proof-Labs/livingproof-results-github-actions) is the shipped adapter on PyPI: its commands are `stage`, `list` and `load`, and its `action.yml` runs `stage` and then `actions/upload-artifact` to upload a whole run folder, while `load` downloads selected artifacts into the local results folder through `save_run`.
 - **Run result** (to consume): `run.json` will carry its UUIDv7 `id` and an artifact list. Each artifact entry will give its path relative to the run folder, its SHA-256 and its media type. The run-result schema will own that artifact list, and the verifier will write it. Results will consume that schema and check the artifacts against it. `provenance.robot` is optional: when present it names the robot (`name`, matching `^[a-z][a-z0-9-]*$(?!\n)`) and optionally its `distribution` package; runs without it are evidence-only runs. A string `robot` (the placeholder used by earlier fixtures) is no longer accepted; use `{"name": ...}`.
 
+The `(?!\n)` after `$` is there because Python's `$` matches before a final newline and ECMAScript's `$` does not.
+
 Schemas will ship inside the versioned Python package, so consumers will pin a contract version the same way they pin code.
 
 ## Writer
