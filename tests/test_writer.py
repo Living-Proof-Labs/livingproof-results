@@ -134,7 +134,11 @@ def test_add_file_records_an_mcap_observation(tmp_path):
     assert run.verify_run(folder).id == writer.id
 
 
-@pytest.mark.parametrize("trial", [None, ""], ids=["missing", "empty"])
+@pytest.mark.parametrize(
+    "trial",
+    [None, "", "   ", "\t", 5],
+    ids=["missing", "empty", "spaces", "tab", "non-string"],
+)
 def test_observation_without_trial_raises_and_writes_nothing(tmp_path, trial):
     source = tmp_path / "clip.mcap"
     source.write_bytes(b"\x89MCAP0\r\n")
@@ -146,13 +150,18 @@ def test_observation_without_trial_raises_and_writes_nothing(tmp_path, trial):
     assert [path for path in folder.rglob("*") if path.is_file()] == []
 
 
-def test_observation_requires_trial_even_when_dest_is_given(tmp_path):
+@pytest.mark.parametrize(
+    "trial",
+    [None, "", "   ", "\t", 5],
+    ids=["missing", "empty", "spaces", "tab", "non-string"],
+)
+def test_observation_requires_trial_even_when_dest_is_given(tmp_path, trial):
     source = tmp_path / "clip.mcap"
     source.write_bytes(b"\x89MCAP0\r\n")
     folder = tmp_path / "run"
     writer = RunWriter(folder)
     with pytest.raises(ValueError, match="role 'observation' requires trial"):
-        writer.add_file(source, "observation", dest="custom/clip.mcap")
+        writer.add_file(source, "observation", trial=trial, dest="custom/clip.mcap")
     assert writer.artifacts == []
     assert not (folder / "custom" / "clip.mcap").exists()
     assert [path for path in folder.rglob("*") if path.is_file()] == []
