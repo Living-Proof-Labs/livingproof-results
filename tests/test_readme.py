@@ -2,6 +2,13 @@
 from conftest import ROOT
 
 
+def test_readme_marks_the_legacy_robot_string_deprecated():
+    text = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert "A string `robot` is deprecated." in text
+    assert "Writers emit the object form" in text
+    assert "no longer accepted" not in text
+
+
 def test_readme_describes_shipped_github_actions_store_adapter():
     text = (ROOT / "README.md").read_text(encoding="utf-8")
     assert "https://github.com/Living-Proof-Labs/livingproof-results-github-actions" in text

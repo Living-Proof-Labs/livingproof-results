@@ -426,7 +426,6 @@ def test_finish_accepts_valid_provenance_robot(tmp_path, robot):
 @pytest.mark.parametrize(
     "bad_robot",
     [
-        "mock",
         123,
         [],
         {},
@@ -440,9 +439,9 @@ def test_finish_accepts_valid_provenance_robot(tmp_path, robot):
         {"name": "mock_bot"},
         {"name": "1mock"},
         None,
+        True,
     ],
     ids=[
-        "string",
         "int",
         "list",
         "missing-name",
@@ -456,6 +455,7 @@ def test_finish_accepts_valid_provenance_robot(tmp_path, robot):
         "underscore",
         "leading-digit",
         "null",
+        "boolean",
     ],
 )
 def test_finish_refuses_invalid_provenance_robot_and_writes_nothing(tmp_path, bad_robot):
@@ -472,6 +472,40 @@ def test_finish_refuses_invalid_provenance_robot_and_writes_nothing(tmp_path, ba
             provenance={"robot": bad_robot},
         )
     assert not (folder / RUN_FILE).exists()
+
+
+def test_finish_accepts_legacy_string_robot_and_keeps_object_emission(tmp_path):
+    """A legacy string is accepted. An object passed in is what finish writes."""
+    source = tmp_path / "a.txt"
+    source.write_text("a", encoding="utf-8")
+    legacy = tmp_path / "legacy"
+    writer = RunWriter(legacy)
+    writer.add_file(source, "log")
+    writer.finish(
+        trial="t",
+        verdict="PASS",
+        started_at="2026-12-07T06:00:00Z",
+        provenance={"robot": "fixture-bot"},
+    )
+    written = json.loads((legacy / RUN_FILE).read_text(encoding="utf-8"))
+    assert written["provenance"]["robot"] == "fixture-bot"
+    assert schema_errors(written) == []
+    assert_conforms(legacy)
+
+    typed = {"name": "fixture-bot"}
+    folder = tmp_path / "typed"
+    writer = RunWriter(folder)
+    writer.add_file(source, "log")
+    writer.finish(
+        trial="t",
+        verdict="PASS",
+        started_at="2026-12-07T06:00:00Z",
+        provenance={"robot": typed},
+    )
+    written = json.loads((folder / RUN_FILE).read_text(encoding="utf-8"))
+    assert written["provenance"]["robot"] == typed
+    assert run.verify_run(folder).manifest["provenance"]["robot"] == typed
+    assert_conforms(folder)
 
 
 def test_finish_refuses_sha256_with_trailing_newline_and_writes_nothing(tmp_path, monkeypatch):
