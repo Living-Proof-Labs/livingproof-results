@@ -1,0 +1,68 @@
+{
+  "format": "livingproof-run-result/2.0.0",
+  "id": "0193a8f0-0000-7000-8000-000000000018",
+  "trial": {
+    "name": "walk-hallway"
+  },
+  "verdict": "PASS",
+  "started_at": "2026-12-07T06:00:00Z",
+  "provenance": {
+    "verifier": "livingproof-verifier golden fixture",
+    "robot": "fixture-bot"
+  },
+  "evaluators": [
+    {
+      "id": "scenario",
+      "version": "1.0.0",
+      "grading": "robot",
+      "verdict": "PASS",
+      "result_format": "livingproof-scenario-result/1.0.0",
+      "artifacts": [
+        "evaluators/scenario/walk-hallway.json"
+      ]
+    }
+  ],
+  "artifacts": [
+    {
+      "id": "evaluators/scenario/walk-hallway.json",
+      "role": "evaluator-result",
+      "evaluator": "scenario",
+      "trial": "walk-hallway",
+      "path": "evaluators/scenario/walk-hallway.json",
+      "sha256": "1c18dddecece5f57c8b4415eeb3b493946bfb812f08e98c5387a784c29a71f55",
+      "media_type": "application/json"
+    },
+    {
+      "id": "trials/walk-hallway/evidence-manifest/evidence.json",
+      "role": "evidence-manifest",
+      "trial": "walk-hallway",
+      "path": "trials/walk-hallway/evidence-manifest/evidence.json",
+      "sha256": "dd93c13700e58054197ba37a35912b2e2263689cc5893f8d25563697f447143d",
+      "media_type": "application/json"
+    },
+    {
+      "id": "trials/walk-hallway/image/frame-0001.png",
+      "role": "image",
+      "trial": "walk-hallway",
+      "path": "trials/walk-hallway/image/frame-0001.png",
+      "sha256": "552fa54fd23f1a4750e7e9ba2db9d266c0458189f913235ec9f82937697d6d37",
+      "media_type": "image/png"
+    },
+    {
+      "id": "trials/walk-hallway/observation/observations.mcap",
+      "role": "observation",
+      "trial": "walk-hallway",
+      "path": "trials/walk-hallway/observation/observations.mcap",
+      "sha256": "3e4ec9ef9c55cb3d0d15c58cd45d8ea277049d76a333ac1fa7c77dd93e2981bc",
+      "media_type": "application/x-mcap"
+    },
+    {
+      "id": "trials/walk-hallway/x-vendor-thermal/thermal.bin",
+      "role": "x-vendor-thermal",
+      "trial": "walk-hallway",
+      "path": "trials/walk-hallway/x-vendor-thermal/thermal.bin",
+      "sha256": "fdeab9acf3710362bd2658cdc9a29e8f9c757fcf9811603a8c447cd1d9151108",
+      "media_type": "application/octet-stream"
+    }
+  ]
+}

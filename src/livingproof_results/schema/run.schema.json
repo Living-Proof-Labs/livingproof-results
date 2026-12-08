@@ -28,19 +28,28 @@
       "type": "object",
       "properties": {
         "robot": {
-          "description": "Optional robot that ran the trial. Absent for evidence-only runs.",
-          "type": "object",
-          "required": ["name"],
-          "properties": {
-            "name": {
-              "type": "string",
-              "pattern": "^[a-z][a-z0-9-]*$(?!\\n)"
+          "description": "Optional robot that ran the trial. Absent for evidence-only runs. Writers emit the object. A string is deprecated: it is the legacy form from before this object and is still accepted.",
+          "oneOf": [
+            {
+              "type": "object",
+              "required": ["name"],
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]*$(?!\\n)"
+                },
+                "distribution": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
             },
-            "distribution": {
-              "type": "string",
-              "minLength": 1
+            {
+              "description": "Deprecated. Legacy robot name from 2.x runs. Writers emit the object form.",
+              "deprecated": true,
+              "type": "string"
             }
-          }
+          ]
         }
       }
     },

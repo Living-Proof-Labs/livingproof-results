@@ -9,6 +9,8 @@ ROOT = Path(__file__).resolve().parents[1]
 # The golden results folder that ships in the package (read-only in tests; copy before editing).
 GOLDEN_STORE = ROOT / "src" / "livingproof_results" / "golden"
 GOLDEN_RUN = GOLDEN_STORE / "runs" / GOLDEN_RUN_ID
+# v2.4.0 golden run, the last release before provenance.robot became an object.
+LEGACY_GOLDEN_RUN = ROOT / "tests" / "fixtures" / "legacy-golden-run"
 
 
 def build_run(base: Path, *, name: str = "run", run_id: str | None = None) -> Path:

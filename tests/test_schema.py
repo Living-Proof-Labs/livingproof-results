@@ -3,9 +3,10 @@ import json
 from importlib.resources import files
 
 import pytest
+from click.testing import CliRunner
 from jsonschema import Draft202012Validator
 
-from conftest import GOLDEN_RUN, ROOT
+from conftest import GOLDEN_RUN, LEGACY_GOLDEN_RUN, ROOT
 from livingproof_results import (
     RUN_FORMAT,
     copy_golden,
@@ -14,6 +15,7 @@ from livingproof_results import (
     schema_text,
     verify_run,
 )
+from livingproof_results.cli import results
 from livingproof_results.run import schema_errors, verify_manifest
 
 
@@ -128,7 +130,6 @@ def test_schema_accepts_valid_provenance_robot_through_verify_and_conformance(tm
 @pytest.mark.parametrize(
     "bad_robot",
     [
-        "mock",
         123,
         [],
         {},
@@ -142,9 +143,9 @@ def test_schema_accepts_valid_provenance_robot_through_verify_and_conformance(tm
         {"name": "mock_bot"},
         {"name": "1mock"},
         None,
+        True,
     ],
     ids=[
-        "string",
         "int",
         "list",
         "missing-name",
@@ -158,6 +159,7 @@ def test_schema_accepts_valid_provenance_robot_through_verify_and_conformance(tm
         "underscore",
         "leading-digit",
         "null",
+        "boolean",
     ],
 )
 def test_schema_rejects_invalid_provenance_robot(bad_robot):
@@ -223,3 +225,47 @@ def test_schema_accepts_spaces_only_distribution_and_unknown_robot_keys(tmp_path
     assert schema_errors(manifest) == []
     assert verify_run(run_dir).manifest["provenance"]["robot"] == robot
     assert_conforms(root)
+
+
+def test_schema_marks_legacy_robot_string_deprecated_and_keeps_the_object():
+    robot = load_schema()["properties"]["provenance"]["properties"]["robot"]
+    branches = robot["oneOf"]
+    assert [branch["type"] for branch in branches] == ["object", "string"]
+    object_branch, string_branch = branches
+    assert object_branch["required"] == ["name"]
+    assert object_branch["properties"]["name"]["pattern"] == "^[a-z][a-z0-9-]*$(?!\\n)"
+    assert "deprecated" in string_branch["description"].lower()
+    assert string_branch["deprecated"] is True
+    assert "deprecated" in robot["description"].lower()
+
+
+def test_legacy_string_robot_validates_through_verify_and_conformance(tmp_path):
+    from livingproof_results import assert_conforms
+
+    root = copy_golden(tmp_path / "golden")
+    run_dir = golden_run(root)
+    manifest = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+    manifest["provenance"]["robot"] = "fixture-bot"
+    (run_dir / "run.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    assert manifest["format"] == RUN_FORMAT
+    assert list(Draft202012Validator(load_schema()).iter_errors(manifest)) == []
+    assert schema_errors(manifest) == []
+    assert verify_run(run_dir).manifest["provenance"]["robot"] == "fixture-bot"
+    assert_conforms(root)
+    assert_conforms(run_dir)
+
+
+def test_legacy_golden_run_validates_on_every_path():
+    """The v2.4.0 golden run, copied as a fixture, still conforms with a string robot."""
+    from livingproof_results import assert_conforms
+
+    manifest = json.loads((LEGACY_GOLDEN_RUN / "run.json").read_text(encoding="utf-8"))
+    assert manifest["format"] == RUN_FORMAT
+    assert manifest["provenance"]["robot"] == "fixture-bot"
+    assert list(Draft202012Validator(load_schema()).iter_errors(manifest)) == []
+    assert schema_errors(manifest) == []
+    assert verify_run(LEGACY_GOLDEN_RUN).id == manifest["id"]
+    assert_conforms(LEGACY_GOLDEN_RUN)
+    result = CliRunner().invoke(results, ["verify", str(LEGACY_GOLDEN_RUN)], catch_exceptions=False)
+    assert result.exit_code == 0, result.output
+    assert result.output.splitlines() == [manifest["id"]]
