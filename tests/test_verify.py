@@ -4,8 +4,8 @@ import os
 
 import pytest
 
-from livingproof_results import RunVerificationError, verify_run
-from livingproof_results.run import RUN_FILE
+from livingproof_results import RunVerificationError, RunWriter, verify_run
+from livingproof_results.run import RUN_FILE, schema_errors
 
 
 def _edit(folder, change):
@@ -22,6 +22,30 @@ def _problems(folder):
 
 def test_verify_passes_on_writer_output(run_folder):
     assert verify_run(run_folder).id
+
+
+def test_verify_accepts_a_run_without_an_observation(run_folder):
+    manifest = json.loads((run_folder / RUN_FILE).read_text(encoding="utf-8"))
+    assert all(item["role"] != "observation" for item in manifest["artifacts"])
+    assert schema_errors(manifest) == []
+    assert verify_run(run_folder).id
+
+
+def test_verify_accepts_an_observation_entry_without_trial(tmp_path):
+    source = tmp_path / "observations.mcap"
+    source.write_bytes(b"\x89MCAP0\r\n")
+    folder = tmp_path / "run"
+    writer = RunWriter(folder)
+    writer.add_file(source, "observation", trial="walk-hallway")
+    writer.finish(trial="walk-hallway", verdict="PASS", started_at="2026-12-07T06:00:00Z")
+    manifest = json.loads((folder / RUN_FILE).read_text(encoding="utf-8"))
+    (entry,) = [item for item in manifest["artifacts"] if item["role"] == "observation"]
+    del entry["trial"]
+    (folder / RUN_FILE).write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    assert schema_errors(manifest) == []
+    verified = verify_run(folder)
+    (found,) = verified.find(role="observation")
+    assert found.trial is None
 
 
 def test_verify_fails_on_missing_file(run_folder):

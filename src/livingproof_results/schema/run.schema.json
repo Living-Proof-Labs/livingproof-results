@@ -52,7 +52,7 @@
         "properties": {
           "id": {"type": "string", "minLength": 1},
           "role": {
-            "description": "Open string. Unknown roles are valid.",
+            "description": "Open string. Unknown roles are valid. The reserved role observation is a sim or robot recording, such as MCAP; the writer requires trial.",
             "type": "string",
             "minLength": 1
           },

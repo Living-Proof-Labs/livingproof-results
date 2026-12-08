@@ -29,6 +29,7 @@ RUN_FILE = "run.json"
 SCHEMA_RESOURCE = ("schema", "run.schema.json")
 ROLE_FILE = "file"
 ROLE_EVALUATOR_RESULT = "evaluator-result"
+ROLE_OBSERVATION = "observation"
 DEFAULT_MEDIA_TYPE = "application/octet-stream"
 _EXTRA_MEDIA_TYPES = {
     ".mcap": "application/x-mcap",
@@ -328,6 +329,9 @@ class RunWriter:
         source = Path(source)
         if not isinstance(role, str) or not role:
             raise ValueError("role must be a non-empty string.")
+        # Checked before a copy or an in-place registration, including when dest is set.
+        if role == ROLE_OBSERVATION and (trial is None or trial == ""):
+            raise ValueError(f"role {ROLE_OBSERVATION!r} requires trial; got trial={trial!r}.")
         if not source.is_file():
             raise FileNotFoundError(f"Source file does not exist: {source}")
         relative = (

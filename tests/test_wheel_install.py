@@ -100,6 +100,7 @@ def test_clean_wheel_install_at_every_floor_ships_schema_entry_point_and_cli(tmp
     golden_source = ROOT / "src" / GOLDEN_MEMBER
     golden_files = sorted(p for p in golden_source.rglob("*") if p.is_file())
     assert golden_files
+    assert any(path.name == "observations.mcap" for path in golden_files)
     with zipfile.ZipFile(wheel) as archive:
         for path in golden_files:
             member = f"{GOLDEN_MEMBER}/{path.relative_to(golden_source).as_posix()}"
