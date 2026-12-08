@@ -136,6 +136,12 @@ def test_schema_accepts_valid_provenance_robot_through_verify_and_conformance(tm
         {"name": "   "},
         {"name": "Mock"},
         {"name": "mock", "distribution": ""},
+        {"name": "mock\n"},
+        {"name": 1},
+        {"name": "mock", "distribution": 1},
+        {"name": "mock_bot"},
+        {"name": "1mock"},
+        None,
     ],
     ids=[
         "string",
@@ -146,6 +152,12 @@ def test_schema_accepts_valid_provenance_robot_through_verify_and_conformance(tm
         "blank-name",
         "uppercase-name",
         "empty-distribution",
+        "trailing-newline",
+        "non-string-name",
+        "non-string-distribution",
+        "underscore",
+        "leading-digit",
+        "null",
     ],
 )
 def test_schema_rejects_invalid_provenance_robot(bad_robot):
@@ -153,3 +165,35 @@ def test_schema_rejects_invalid_provenance_robot(bad_robot):
     manifest["provenance"]["robot"] = bad_robot
     problems = schema_errors(manifest)
     assert any(p.startswith("schema: provenance/robot") for p in problems), problems
+
+
+def test_schema_rejects_sha256_with_trailing_newline():
+    manifest = json.loads((GOLDEN_RUN / "run.json").read_text(encoding="utf-8"))
+    digest = manifest["artifacts"][0]["sha256"]
+    manifest["artifacts"][0]["sha256"] = digest + "\n"
+    problems = schema_errors(manifest)
+    assert any(
+        problem.startswith("schema: artifacts/0/sha256:") and "does not match" in problem
+        for problem in problems
+    ), problems
+
+
+@pytest.mark.parametrize(
+    "robot",
+    [
+        {"name": "mock", "distribution": "  "},
+        {"name": "mock", "vendor": "acme"},
+    ],
+    ids=["spaces-only-distribution", "unknown-key"],
+)
+def test_schema_accepts_spaces_only_distribution_and_unknown_robot_keys(tmp_path, robot):
+    from livingproof_results import assert_conforms
+
+    root = copy_golden(tmp_path / "golden")
+    run_dir = golden_run(root)
+    manifest = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+    manifest["provenance"]["robot"] = robot
+    (run_dir / "run.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    assert schema_errors(manifest) == []
+    assert verify_run(run_dir).manifest["provenance"]["robot"] == robot
+    assert_conforms(root)
