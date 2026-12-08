@@ -201,6 +201,14 @@ def test_cli_verify_fails_each_bad_fixture_with_its_error(tmp_path, name):
     assert BAD_FIXTURES[name] in result.output
 
 
+@pytest.mark.parametrize("name", ["observation-without-trial", "observation-trial-mismatch"])
+def test_cli_verify_run_folder_fails_observation_trial_defects(tmp_path, name):
+    run_folder = golden_run(make_bad_fixture(name, tmp_path / name))
+    result = _invoke("verify", str(run_folder))
+    assert result.exit_code == 1
+    assert BAD_FIXTURES[name] in result.output
+
+
 def test_results_folder_without_index_or_with_stray_entries_fails(golden):
     (golden / "index.json").unlink()
     assert "index.json must be a regular file" in conformance_problems(golden)
@@ -230,3 +238,73 @@ def test_symlink_fixtures_fail_clearly_where_symlinks_cannot_be_made(tmp_path, m
     monkeypatch.setattr("livingproof_results.conformance.os.symlink", refuse)
     with pytest.raises(OSError, match="cannot create symlinks"):
         make_bad_fixture("symlink-escape", tmp_path / "x")
+
+
+@pytest.mark.parametrize("trial", ["", "   "], ids=["empty", "spaces"])
+def test_conformance_flags_empty_observation_trial(golden, trial):
+    run_dir = golden_run(golden)
+    manifest = json.loads((run_dir / RUN_FILE).read_text(encoding="utf-8"))
+    idx, entry = next(
+        (i, a) for i, a in enumerate(manifest["artifacts"]) if a["role"] == "observation"
+    )
+    entry["trial"] = trial
+    (run_dir / RUN_FILE).write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+
+    problems = conformance_problems(golden)
+    assert any(f"artifacts/{idx}" in p and "observation" in p and "trial" in p for p in problems), (
+        problems
+    )
+    with pytest.raises(ConformanceError):
+        check_conformance(golden)
+    result = _invoke("verify", str(golden))
+    assert result.exit_code == 1
+    assert f"artifacts/{idx}" in result.output
+
+
+def test_whitespace_only_run_trial_name_fails_conformance_and_verify(golden):
+    run_dir = golden_run(golden)
+    manifest = json.loads((run_dir / RUN_FILE).read_text(encoding="utf-8"))
+    manifest["trial"]["name"] = "   "
+    (run_dir / RUN_FILE).write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+
+    problems = conformance_problems(run_dir)
+    assert any(
+        "role 'observation'" in problem
+        and "trial 'walk-hallway'" in problem
+        and "does not match run trial '   '" in problem
+        for problem in problems
+    ), problems
+    result = _invoke("verify", str(run_dir))
+    assert result.exit_code == 1
+    assert "trial 'walk-hallway'" in result.output
+    assert "does not match run trial '   '" in result.output
+
+
+def test_conformance_flags_observation_trial_mismatch_with_both_names(golden):
+    run_dir = golden_run(golden)
+    manifest = json.loads((run_dir / RUN_FILE).read_text(encoding="utf-8"))
+    idx, entry = next(
+        (i, a) for i, a in enumerate(manifest["artifacts"]) if a["role"] == "observation"
+    )
+    entry["trial"] = "other-trial"
+    (run_dir / RUN_FILE).write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+
+    problems = conformance_problems(golden)
+    assert any(
+        f"artifacts/{idx}" in p
+        and "observation" in p
+        and "other-trial" in p
+        and "walk-hallway" in p
+        for p in problems
+    ), problems
+
+
+@pytest.mark.parametrize("role", ["file", "evaluator-result", "x-vendor-thermal"])
+def test_conformance_allows_non_observation_roles_without_trial(tmp_path, role):
+    source = tmp_path / "note.bin"
+    source.write_bytes(b"x")
+    run_dir = tmp_path / "run"
+    writer = RunWriter(run_dir)
+    writer.add_file(source, role)
+    writer.finish(trial="walk-hallway", verdict="PASS", started_at="2026-12-07T06:00:00Z")
+    assert conformance_problems(run_dir) == []

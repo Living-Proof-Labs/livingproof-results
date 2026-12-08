@@ -395,3 +395,14 @@ def test_add_file_still_copies_an_outside_file_and_honors_dest(tmp_path):
     assert (folder / "custom" / "place.txt").stat().st_ino != source_inode
     assert not (folder / "notes" / "outside.txt").exists()
     assert source.stat().st_ino == source_inode
+
+
+def test_finish_refuses_observation_trial_mismatch_and_writes_nothing(tmp_path):
+    source = tmp_path / "clip.mcap"
+    source.write_bytes(b"\x89MCAP0\r\n")
+    folder = tmp_path / "run"
+    writer = RunWriter(folder)
+    writer.add_file(source, "observation", trial="trial-a")
+    with pytest.raises(RunVerificationError, match="trial-a.*trial-b"):
+        writer.finish(trial="trial-b", verdict="PASS", started_at="2026-12-07T06:00:00Z")
+    assert not (folder / RUN_FILE).exists()
