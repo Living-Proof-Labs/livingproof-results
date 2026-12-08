@@ -1,8 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 import json
 import os
+import re
 import subprocess
 import sys
+import tomllib
 import zipfile
 from importlib.metadata import entry_points
 from pathlib import Path
@@ -85,6 +87,20 @@ def test_entry_point_registered_under_livingproof_commands():
     ] == []
 
 
+def test_pyproject_license_files_exist():
+    pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    license_files = pyproject["project"]["license-files"]
+    assert license_files
+    for rel in license_files:
+        path = ROOT / rel
+        assert path.is_file(), f"missing declared license file: {rel}"
+
+
+def test_agents_md_names_no_commit_sha():
+    text = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
+    assert re.search(r"\b[0-9a-f]{40}\b", text) is None
+
+
 def test_clean_wheel_install_at_every_floor_ships_schema_entry_point_and_cli(tmp_path):
     dist_dir = tmp_path / "dist"
     subprocess.run(
@@ -95,6 +111,18 @@ def test_clean_wheel_install_at_every_floor_ships_schema_entry_point_and_cli(tmp
     (wheel,) = dist_dir.glob("livingproof_results-*.whl")
     with zipfile.ZipFile(wheel) as archive:
         shipped = archive.read(SCHEMA_MEMBER)
+        meta = next(n for n in archive.namelist() if n.endswith(".dist-info/METADATA"))
+        meta_text = archive.read(meta).decode("utf-8")
+        assert "License-Expression: Apache-2.0" in meta_text.splitlines()
+        license_member = next(
+            (n for n in archive.namelist() if n.endswith(".dist-info/licenses/LICENSE")),
+            None,
+        )
+        assert license_member is not None, "wheel missing dist-info/licenses/LICENSE"
+        license_text = archive.read(license_member).decode("utf-8")
+        assert "Apache License" in license_text
+        assert "Version 2.0, January 2004" in license_text
+        assert archive.read(license_member) == (ROOT / "LICENSE").read_bytes()
     assert shipped == (ROOT / "src" / SCHEMA_MEMBER).read_bytes()
     json.loads(shipped)
     golden_source = ROOT / "src" / GOLDEN_MEMBER
