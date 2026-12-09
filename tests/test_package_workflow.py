@@ -65,3 +65,25 @@ def test_candidate_artifact_is_required_on_pr_and_merge_group():
         "workflow_dispatch": ["release-candidate", "package-candidate"],
         "merge_group": ["release-candidate"],
     }
+
+
+def test_system_test_is_non_required_and_uses_pinned_shared_workflow():
+    system = _job("verify.yml", "system-test")
+    gate = _job("verify.yml", "verification-gate")
+    assert "name: system-test (not required)" in system
+    assert "needs: [package-candidate]" in system
+    assert "candidate-artifact: ${{ needs.package-candidate.outputs.artifact-name }}" in system
+    assert "image-ref:" not in system
+    use = re.search(
+        r"^    uses: Living-Proof-Labs/livingproof/\.github/workflows/system-test\.yml@([0-9a-f]{40}) # v\d+\.\d+\.\d+$",
+        system,
+        re.MULTILINE,
+    )
+    assert use, (
+        "system-test must pin Living-Proof-Labs/livingproof/.github/workflows/system-test.yml to a 40-hex SHA and tag comment"
+    )
+    needs = re.search(r"^    needs: \[([^\n]+)\]", gate, re.MULTILINE)
+    required = re.search(r"^          required-jobs: ([^\n]+)", gate, re.MULTILINE)
+    assert needs and required
+    assert "system-test" not in needs[1].split(", ")
+    assert "system-test" not in required[1].split(", ")
