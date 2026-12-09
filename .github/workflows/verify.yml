@@ -68,10 +68,52 @@ jobs:
     permissions:
       contents: read
     uses: Living-Proof-Labs/release-action/.github/workflows/semantic-release-candidate.yml@v1.4.2
+  package-candidate:
+    needs: release-candidate
+    # Main already packages the exact tag in Release; do not build a second archive there.
+    if: >-
+      ${{ !cancelled() &&
+          (github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
+          (needs.release-candidate.result == 'success' || needs.release-candidate.result == 'skipped') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      artifact-id: ${{ steps.assets.outputs.artifact-id }}
+      artifact-name: ${{ env.CANDIDATE_ARTIFACT }}
+      version: ${{ steps.package.outputs.version }}
+      wheel-name: ${{ steps.package.outputs.wheel-name }}
+      wheel-sha256: ${{ steps.package.outputs.wheel-sha256 }}
+    env:
+      CANDIDATE_ARTIFACT: results-candidate-dist-${{ github.event.pull_request.head.sha || github.sha }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+          fetch-tags: true
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
+      - name: Build candidate wheel, source archive, and checksums
+        id: package
+        uses: Living-Proof-Labs/pypi-action/.github/actions/package-python@0b04d5f1df5ba15dd58831a35e4004f4e1dfe796 # v1.2.1
+        with:
+          version: ${{ needs.release-candidate.outputs.pep440-version }}
+          out-dir: dist
+          smoke-import: livingproof_results
+      - name: Upload candidate distributions
+        id: assets
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ env.CANDIDATE_ARTIFACT }}
+          path: dist/
+          retention-days: 14
+          if-no-files-found: error
   verification-gate:
     name: Repository verification gate
     if: always()
-    needs: [verify, manual, release-candidate]
+    needs: [verify, manual, release-candidate, package-candidate]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions: {}
@@ -79,5 +121,5 @@ jobs:
       - uses: Living-Proof-Labs/release-action/.github/actions/verification-gate@v1.4.2
         with:
           needs: ${{ toJSON(needs) }}
-          required-jobs: verify, manual, release-candidate
-          allowed-skips: '{"push":["release-candidate"],"workflow_dispatch":["release-candidate"],"merge_group":["release-candidate"]}'
+          required-jobs: verify, manual, release-candidate, package-candidate
+          allowed-skips: '{"push":["release-candidate","package-candidate"],"workflow_dispatch":["release-candidate","package-candidate"],"merge_group":["release-candidate"]}'
