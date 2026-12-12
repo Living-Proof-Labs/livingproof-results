@@ -88,6 +88,13 @@ def test_schema_rejects_an_unknown_unprefixed_role_and_names_the_artifact():
     assert _violations(manifest) == [("anyOf", ("artifacts", 1, "role"))]
 
 
+@pytest.mark.parametrize("role", ["image", "log", "trial"])
+def test_schema_rejects_roles_that_are_not_named(role):
+    manifest = _golden()
+    manifest["artifacts"][1]["role"] = role
+    assert _violations(manifest) == [("anyOf", ("artifacts", 1, "role"))]
+
+
 @pytest.mark.parametrize("role", ["x-", "X-vendor", "x_vendor", "xvendor", "x-Vendor", ""])
 def test_schema_rejects_malformed_extension_roles(role):
     manifest = _golden()

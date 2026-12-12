@@ -35,8 +35,6 @@ ROLE_OBSERVATION = "observation"
 ROLE_THRESHOLDS = "thresholds"
 ROLE_STOP_RECORD = "stop-record"
 ROLE_VIDEO = "video"
-ROLE_IMAGE = "image"
-ROLE_LOG = "log"
 # Every named role. The schema's role enum lists the same values; any other role must
 # carry the x- prefix.
 ROLES = (
@@ -48,8 +46,6 @@ ROLES = (
     ROLE_THRESHOLDS,
     ROLE_STOP_RECORD,
     ROLE_VIDEO,
-    ROLE_IMAGE,
-    ROLE_LOG,
 )
 DEFAULT_MEDIA_TYPE = "application/octet-stream"
 _EXTRA_MEDIA_TYPES = {

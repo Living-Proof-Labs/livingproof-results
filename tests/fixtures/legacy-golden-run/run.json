@@ -42,7 +42,7 @@
     },
     {
       "id": "trials/walk-hallway/image/frame-0001.png",
-      "role": "image",
+      "role": "file",
       "trial": "walk-hallway",
       "path": "trials/walk-hallway/image/frame-0001.png",
       "sha256": "552fa54fd23f1a4750e7e9ba2db9d266c0458189f913235ec9f82937697d6d37",

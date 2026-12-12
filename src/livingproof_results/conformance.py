@@ -25,7 +25,7 @@ from typing import Any
 
 from livingproof_results.run import (
     ROLE_EVIDENCE_MANIFEST,
-    ROLE_IMAGE,
+    ROLE_FILE,
     ROLE_OBSERVATION,
     RUN_FILE,
     observation_trial_problems,
@@ -91,7 +91,7 @@ def _set_path(role: str, value: str) -> Callable[[dict[str, Any]], None]:
 
 
 def _tampered_hash(root: Path) -> None:
-    media = _artifact_file(golden_run(root), ROLE_IMAGE)
+    media = _artifact_file(golden_run(root), ROLE_FILE)
     media.write_bytes(media.read_bytes() + b"tampered")
 
 
@@ -118,7 +118,7 @@ def _symlink(target: Path, link: Path) -> None:
 
 
 def _symlink_escape(root: Path) -> None:
-    media = _artifact_file(golden_run(root), ROLE_IMAGE)
+    media = _artifact_file(golden_run(root), ROLE_FILE)
     outside = root / "outside.png"
     outside.write_bytes(media.read_bytes())
     media.unlink()
@@ -129,7 +129,7 @@ def _symlinked_artifact(root: Path) -> None:
     # The link stays inside the run folder and points at byte-identical content, so the hash
     # still matches and the specific error can only come from the symlink rule.
     run = golden_run(root)
-    media = _artifact_file(run, ROLE_IMAGE)
+    media = _artifact_file(run, ROLE_FILE)
     real = media.with_name("frame-0001-real.png")
     media.rename(real)
     _symlink(Path(real.name), media)
@@ -220,7 +220,7 @@ BAD_FIXTURES: dict[str, str] = {
     "dot-dot-path": "must not contain '..'",
     "absolute-path": "must be relative",
     "symlink-escape": "escapes the run folder",
-    "symlinked-artifact": "is a symlink at 'trials/walk-hallway/image/frame-0001.png'",
+    "symlinked-artifact": "is a symlink at 'trials/walk-hallway/frame-0001.png'",
     "unlisted-file": "unlisted file 'trials/walk-hallway/notes.txt'",
     "unlisted-symlink": "unlisted file 'evaluators/scenario/latest.json'",
     "run-id-mismatch": "does not match its folder name",
