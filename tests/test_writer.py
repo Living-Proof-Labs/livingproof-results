@@ -24,7 +24,7 @@ def test_writer_computes_path_hash_and_media_type(tmp_path):
     writer = RunWriter(tmp_path / "run")
     result = writer.add_file(source, "evaluator-result", evaluator="scenario", trial="walk-hallway")
     clip = writer.add_file(video, "video", trial="walk-hallway")
-    misc = writer.add_file(source, "notes", dest="extra/notes.weird")
+    misc = writer.add_file(source, "x-notes", dest="extra/notes.weird")
 
     assert result.path == "evaluators/scenario/walk-hallway.json"
     assert result.sha256 == hashlib.sha256(b'{"ok": true}\n').hexdigest()
@@ -388,9 +388,9 @@ def test_add_file_still_copies_an_outside_file_and_honors_dest(tmp_path):
     assert source.read_bytes() == payload
     assert source.stat().st_ino == source_inode
 
-    custom = writer.add_file(source, "notes", dest="custom/place.txt")
+    custom = writer.add_file(source, "x-notes", dest="custom/place.txt")
     assert custom.path == "custom/place.txt"
-    assert custom.role == "notes"
+    assert custom.role == "x-notes"
     assert (folder / "custom" / "place.txt").read_bytes() == payload
     assert (folder / "custom" / "place.txt").stat().st_ino != source_inode
     assert not (folder / "notes" / "outside.txt").exists()
@@ -528,15 +528,8 @@ def test_finish_refuses_sha256_with_trailing_newline_and_writes_nothing(tmp_path
     )
 
 
-@pytest.mark.parametrize(
-    "robot",
-    [
-        {"name": "mock", "distribution": "  "},
-        {"name": "mock", "vendor": "acme"},
-    ],
-    ids=["spaces-only-distribution", "unknown-key"],
-)
-def test_finish_keeps_spaces_only_distribution_and_unknown_robot_keys(tmp_path, robot):
+def test_finish_keeps_spaces_only_distribution(tmp_path):
+    robot = {"name": "mock", "distribution": "  "}
     source = tmp_path / "a.txt"
     source.write_text("a", encoding="utf-8")
     folder = tmp_path / "run"

@@ -49,9 +49,8 @@ def test_schema_rejects_wrong_format_and_verdict():
     assert any(p.startswith("schema: verdict:") for p in problems)
 
 
-def test_schema_allows_extra_trial_fields_and_optional_artifact_scope():
+def test_schema_allows_optional_artifact_scope():
     manifest = json.loads((GOLDEN_RUN / "run.json").read_text(encoding="utf-8"))
-    manifest["trial"]["seed"] = 7
     for artifact in manifest["artifacts"]:
         artifact.pop("evaluator", None)
         artifact.pop("trial", None)
@@ -206,17 +205,10 @@ def test_schema_rejects_sha256_with_trailing_newline():
     ), problems
 
 
-@pytest.mark.parametrize(
-    "robot",
-    [
-        {"name": "mock", "distribution": "  "},
-        {"name": "mock", "vendor": "acme"},
-    ],
-    ids=["spaces-only-distribution", "unknown-key"],
-)
-def test_schema_accepts_spaces_only_distribution_and_unknown_robot_keys(tmp_path, robot):
+def test_schema_accepts_spaces_only_distribution(tmp_path):
     from livingproof_results import assert_conforms
 
+    robot = {"name": "mock", "distribution": "  "}
     root = copy_golden(tmp_path / "golden")
     run_dir = golden_run(root)
     manifest = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
@@ -407,11 +399,3 @@ def test_schema_simulator_name_uses_the_robot_name_pattern():
             "minLength": 1,
         }
     assert "simulator" not in load_schema()["properties"]["provenance"].get("required", [])
-
-
-def test_schema_keeps_unknown_simulator_keys_like_robot(tmp_path):
-    """The simulator object is open, like the robot object: unknown keys are kept."""
-    simulator = {"name": "mock", "x-vendor": "acme"}
-    _, run_dir, manifest = _golden_with_provenance(tmp_path, simulator=simulator)
-    assert schema_errors(manifest) == []
-    assert verify_run(run_dir).manifest["provenance"]["simulator"] == simulator

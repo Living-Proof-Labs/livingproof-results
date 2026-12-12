@@ -29,7 +29,28 @@ RUN_FILE = "run.json"
 SCHEMA_RESOURCE = ("schema", "run.schema.json")
 ROLE_FILE = "file"
 ROLE_EVALUATOR_RESULT = "evaluator-result"
+ROLE_EVALUATOR_OUTPUT = "evaluator-output"
+ROLE_EVIDENCE_MANIFEST = "evidence-manifest"
 ROLE_OBSERVATION = "observation"
+ROLE_THRESHOLDS = "thresholds"
+ROLE_STOP_RECORD = "stop-record"
+ROLE_VIDEO = "video"
+ROLE_IMAGE = "image"
+ROLE_LOG = "log"
+# Every named role. The schema's role enum lists the same values; any other role must
+# carry the x- prefix.
+ROLES = (
+    ROLE_FILE,
+    ROLE_EVALUATOR_RESULT,
+    ROLE_EVALUATOR_OUTPUT,
+    ROLE_EVIDENCE_MANIFEST,
+    ROLE_OBSERVATION,
+    ROLE_THRESHOLDS,
+    ROLE_STOP_RECORD,
+    ROLE_VIDEO,
+    ROLE_IMAGE,
+    ROLE_LOG,
+)
 DEFAULT_MEDIA_TYPE = "application/octet-stream"
 _EXTRA_MEDIA_TYPES = {
     ".mcap": "application/x-mcap",
@@ -80,6 +101,11 @@ def schema_errors(manifest: Any) -> list[str]:
         f"schema: {'/'.join(str(p) for p in error.absolute_path) or '<root>'}: {error.message}"
         for error in errors
     ]
+
+
+def is_valid_role(role: Any) -> bool:
+    """Return whether role is a named role or an x- prefixed one, per the schema."""
+    return Draft202012Validator(_schema()["$defs"]["role"]).is_valid(role)
 
 
 def uuid7() -> str:
@@ -332,6 +358,8 @@ class RunWriter:
         self._require_open()
         if not isinstance(role, str) or not role:
             raise ValueError("role must be a non-empty string.")
+        if not is_valid_role(role):
+            raise ValueError(f"role {role!r} is not a named role; use the x- prefix for others.")
         # Blank and non-string trials are missing. Checked before a copy, an in-place
         # registration, or a parent folder is created, including when dest is set.
         if role == ROLE_OBSERVATION and (not isinstance(trial, str) or not trial.strip()):
