@@ -75,6 +75,7 @@ INVALID = {
     "empty-version": ({"version": ""}, "minLength", ("provenance", "image", "version")),
     "non-string-version": ({"version": 6}, "type", ("provenance", "image", "version")),
     "null-version": ({"version": None}, "type", ("provenance", "image", "version")),
+    "empty-ref": ({"version": "6.0.0", "ref": ""}, "minLength", ("provenance", "image", "ref")),
     "null-ref": ({"version": "6.0.0", "ref": None}, "type", ("provenance", "image", "ref")),
     "null-digest": (
         {"version": "6.0.0", "digest": None},
@@ -96,7 +97,7 @@ INVALID = {
         "pattern",
         ("provenance", "image", "digest"),
     ),
-    "digest-with-trailing-text": (
+    "digest-with-trailing-newline": (
         {"version": "6.0.0", "digest": DIGEST + "\n"},
         "pattern",
         ("provenance", "image", "digest"),

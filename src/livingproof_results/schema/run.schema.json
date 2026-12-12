@@ -129,7 +129,8 @@
             },
             "ref": {
               "description": "The image reference the run was started from, such as a digest-pinned name:tag@sha256:... reference, when it is known.",
-              "type": "string"
+              "type": "string",
+              "minLength": 1
             },
             "digest": {
               "description": "The image digest, when it is known.",
