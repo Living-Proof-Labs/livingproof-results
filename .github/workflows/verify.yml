@@ -114,7 +114,7 @@ jobs:
     name: system-test (not required)
     needs: [package-candidate]
     if: ${{ !cancelled() && needs.package-candidate.result == 'success' }}
-    uses: Living-Proof-Labs/livingproof/.github/workflows/system-test.yml@eb4f41d1b6e7eb2aff9db02deff67074a69342d4 # v4.8.7
+    uses: Living-Proof-Labs/livingproof/.github/workflows/system-test.yml@57d650a666fd85ba42d0882187495d2689f1adb1 # v5.0.4
     permissions:
       contents: read
       actions: read
