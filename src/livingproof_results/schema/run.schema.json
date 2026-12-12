@@ -115,6 +115,28 @@
               "minLength": 1
             }
           }
+        },
+        "image": {
+          "description": "Optional livingproof image the run ran in. Absent when the run was not in an image.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["version"],
+          "properties": {
+            "version": {
+              "description": "The image version, baked into the image at build.",
+              "type": "string",
+              "minLength": 1
+            },
+            "ref": {
+              "description": "The image reference the run was started from, such as a digest-pinned name:tag@sha256:... reference, when it is known.",
+              "type": "string"
+            },
+            "digest": {
+              "description": "The image digest, when it is known.",
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$(?!\\n)"
+            }
+          }
         }
       }
     },
