@@ -24,6 +24,9 @@ from pathlib import Path
 from typing import Any
 
 from livingproof_results.run import (
+    ROLE_EVIDENCE_MANIFEST,
+    ROLE_FILE,
+    ROLE_OBSERVATION,
     RUN_FILE,
     observation_trial_problems,
     read_manifest,
@@ -88,20 +91,20 @@ def _set_path(role: str, value: str) -> Callable[[dict[str, Any]], None]:
 
 
 def _tampered_hash(root: Path) -> None:
-    media = _artifact_file(golden_run(root), "image")
+    media = _artifact_file(golden_run(root), ROLE_FILE)
     media.write_bytes(media.read_bytes() + b"tampered")
 
 
 def _missing_file(root: Path) -> None:
-    _artifact_file(golden_run(root), "evidence-manifest").unlink()
+    _artifact_file(golden_run(root), ROLE_EVIDENCE_MANIFEST).unlink()
 
 
 def _dot_dot_path(root: Path) -> None:
-    _edit_manifest(golden_run(root), _set_path("evidence-manifest", "../evidence.json"))
+    _edit_manifest(golden_run(root), _set_path(ROLE_EVIDENCE_MANIFEST, "../evidence.json"))
 
 
 def _absolute_path(root: Path) -> None:
-    _edit_manifest(golden_run(root), _set_path("evidence-manifest", "/etc/evidence.json"))
+    _edit_manifest(golden_run(root), _set_path(ROLE_EVIDENCE_MANIFEST, "/etc/evidence.json"))
 
 
 def _symlink(target: Path, link: Path) -> None:
@@ -115,7 +118,7 @@ def _symlink(target: Path, link: Path) -> None:
 
 
 def _symlink_escape(root: Path) -> None:
-    media = _artifact_file(golden_run(root), "image")
+    media = _artifact_file(golden_run(root), ROLE_FILE)
     outside = root / "outside.png"
     outside.write_bytes(media.read_bytes())
     media.unlink()
@@ -126,7 +129,7 @@ def _symlinked_artifact(root: Path) -> None:
     # The link stays inside the run folder and points at byte-identical content, so the hash
     # still matches and the specific error can only come from the symlink rule.
     run = golden_run(root)
-    media = _artifact_file(run, "image")
+    media = _artifact_file(run, ROLE_FILE)
     real = media.with_name("frame-0001-real.png")
     media.rename(real)
     _symlink(Path(real.name), media)
@@ -179,7 +182,7 @@ def _stale_index(root: Path) -> None:
 
 def _observation_without_trial(root: Path) -> None:
     def change(manifest: dict[str, Any]) -> None:
-        (entry,) = [a for a in manifest["artifacts"] if a["role"] == "observation"]
+        (entry,) = [a for a in manifest["artifacts"] if a["role"] == ROLE_OBSERVATION]
         entry.pop("trial", None)
 
     _edit_manifest(golden_run(root), change)
@@ -187,7 +190,7 @@ def _observation_without_trial(root: Path) -> None:
 
 def _observation_trial_mismatch(root: Path) -> None:
     def change(manifest: dict[str, Any]) -> None:
-        (entry,) = [a for a in manifest["artifacts"] if a["role"] == "observation"]
+        (entry,) = [a for a in manifest["artifacts"] if a["role"] == ROLE_OBSERVATION]
         entry["trial"] = "other-trial"
 
     _edit_manifest(golden_run(root), change)
@@ -217,7 +220,7 @@ BAD_FIXTURES: dict[str, str] = {
     "dot-dot-path": "must not contain '..'",
     "absolute-path": "must be relative",
     "symlink-escape": "escapes the run folder",
-    "symlinked-artifact": "is a symlink at 'trials/walk-hallway/image/frame-0001.png'",
+    "symlinked-artifact": "is a symlink at 'trials/walk-hallway/frame-0001.png'",
     "unlisted-file": "unlisted file 'trials/walk-hallway/notes.txt'",
     "unlisted-symlink": "unlisted file 'evaluators/scenario/latest.json'",
     "run-id-mismatch": "does not match its folder name",

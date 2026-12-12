@@ -24,7 +24,7 @@ def test_writer_computes_path_hash_and_media_type(tmp_path):
     writer = RunWriter(tmp_path / "run")
     result = writer.add_file(source, "evaluator-result", evaluator="scenario", trial="walk-hallway")
     clip = writer.add_file(video, "video", trial="walk-hallway")
-    misc = writer.add_file(source, "notes", dest="extra/notes.weird")
+    misc = writer.add_file(source, "x-notes", dest="extra/notes.weird")
 
     assert result.path == "evaluators/scenario/walk-hallway.json"
     assert result.sha256 == hashlib.sha256(b'{"ok": true}\n').hexdigest()
@@ -57,7 +57,7 @@ def test_folder_is_not_a_run_until_finish(tmp_path):
     source = tmp_path / "a.txt"
     source.write_text("a", encoding="utf-8")
     writer = RunWriter(tmp_path / "run")
-    writer.add_file(source, "log")
+    writer.add_file(source, "x-log")
     assert not (tmp_path / "run" / RUN_FILE).exists()
     with pytest.raises(FileNotFoundError):
         run.open_run(tmp_path / "run")
@@ -67,7 +67,7 @@ def test_finish_refuses_invalid_run_and_writes_nothing(tmp_path):
     source = tmp_path / "a.txt"
     source.write_text("a", encoding="utf-8")
     writer = RunWriter(tmp_path / "run")
-    writer.add_file(source, "log")
+    writer.add_file(source, "x-log")
     with pytest.raises(RunVerificationError, match="verdict"):
         writer.finish(trial="t", verdict="MAYBE", started_at="2026-12-07T06:00:00Z")
     assert not (tmp_path / "run" / RUN_FILE).exists()
@@ -88,7 +88,7 @@ def test_writer_refuses_unsafe_dest(tmp_path, dest):
     source.write_text("a", encoding="utf-8")
     writer = RunWriter(tmp_path / "run")
     with pytest.raises(ValueError):
-        writer.add_file(source, "log", dest=dest)
+        writer.add_file(source, "x-log", dest=dest)
     assert not (tmp_path / "out.txt").exists()
 
 
@@ -96,9 +96,9 @@ def test_writer_refuses_duplicates_and_existing_run(tmp_path, run_folder):
     source = tmp_path / "a.txt"
     source.write_text("a", encoding="utf-8")
     writer = RunWriter(tmp_path / "fresh")
-    writer.add_file(source, "log", dest="a.txt")
+    writer.add_file(source, "x-log", dest="a.txt")
     with pytest.raises(ValueError, match="already registered"):
-        writer.add_file(source, "log", dest="a.txt")
+        writer.add_file(source, "x-log", dest="a.txt")
     with pytest.raises(FileExistsError):
         RunWriter(run_folder)
 
@@ -186,7 +186,7 @@ def _tree(folder):
 @pytest.mark.parametrize(
     ("name", "role", "evaluator", "trial", "relative"),
     [
-        ("note.txt", "log", None, None, "log/note.txt"),
+        ("note.txt", "x-log", None, None, "x-log/note.txt"),
         ("report.txt", "file", None, None, "report.txt"),
         ("frames.bin", "x-thermal", "thermal", None, "evaluators/thermal/x-thermal/frames.bin"),
         ("clip.mp4", "video", None, "walk-hallway", "trials/walk-hallway/video/clip.mp4"),
@@ -262,17 +262,17 @@ def test_add_file_registers_target_path_without_copying(tmp_path, monkeypatch):
 @pytest.mark.parametrize(
     ("name", "role", "evaluator", "trial"),
     [
-        ("..", "log", None, None),
-        ("../out.txt", "log", None, None),
-        ("nested/file.txt", "log", None, None),
-        ("a\\b.txt", "log", None, None),
-        ("/abs.txt", "log", None, None),
-        ("x.txt", "log", "..", None),
-        ("x.txt", "log", "a/b", None),
-        ("x.txt", "log", "a\\b", None),
-        ("x.txt", "log", None, ".."),
-        ("x.txt", "log", None, "a/../../etc"),
-        ("x.txt", "log", None, "a\\b"),
+        ("..", "x-log", None, None),
+        ("../out.txt", "x-log", None, None),
+        ("nested/file.txt", "x-log", None, None),
+        ("a\\b.txt", "x-log", None, None),
+        ("/abs.txt", "x-log", None, None),
+        ("x.txt", "x-log", "..", None),
+        ("x.txt", "x-log", "a/b", None),
+        ("x.txt", "x-log", "a\\b", None),
+        ("x.txt", "x-log", None, ".."),
+        ("x.txt", "x-log", None, "a/../../etc"),
+        ("x.txt", "x-log", None, "a\\b"),
         ("x.txt", "..", None, None),
     ],
     ids=[
@@ -317,7 +317,7 @@ def test_target_path_refuses_a_symlink_escape(tmp_path):
     before = _tree(folder)
     before_outside = _tree(outside)
     with pytest.raises(ValueError, match="escapes|symlink"):
-        writer.target_path("x.txt", "log", evaluator="thermal")
+        writer.target_path("x.txt", "x-log", evaluator="thermal")
     assert _tree(folder) == before
     assert _tree(outside) == before_outside
     assert writer.artifacts == []
@@ -328,10 +328,10 @@ def test_target_path_refuses_a_registered_path(tmp_path):
     source.write_bytes(b"a")
     folder = tmp_path / "run"
     writer = RunWriter(folder)
-    writer.add_file(source, "log")
+    writer.add_file(source, "x-log")
     before = _tree(folder)
     with pytest.raises(ValueError, match="already registered"):
-        writer.target_path("a.txt", "log")
+        writer.target_path("a.txt", "x-log")
     assert _tree(folder) == before
     assert len(writer.artifacts) == 1
 
@@ -352,11 +352,11 @@ def test_target_path_refuses_a_finished_writer(tmp_path):
     source.write_text("a", encoding="utf-8")
     folder = tmp_path / "run"
     writer = RunWriter(folder)
-    writer.add_file(source, "log")
+    writer.add_file(source, "x-log")
     writer.finish(trial="t", verdict="PASS", started_at="2026-12-07T06:00:00Z")
     before = _tree(folder)
     with pytest.raises(RuntimeError, match="finished"):
-        writer.target_path("more.txt", "log")
+        writer.target_path("more.txt", "x-log")
     assert _tree(folder) == before
     assert len(writer.artifacts) == 1
 
@@ -380,17 +380,17 @@ def test_add_file_still_copies_an_outside_file_and_honors_dest(tmp_path):
     folder = tmp_path / "run"
     writer = RunWriter(folder)
 
-    copied = writer.add_file(source, "log")
+    copied = writer.add_file(source, "x-log")
     placed = folder.joinpath(*copied.path.split("/"))
-    assert copied.path == "log/outside.txt"
+    assert copied.path == "x-log/outside.txt"
     assert placed.read_bytes() == payload
     assert placed.stat().st_ino != source_inode
     assert source.read_bytes() == payload
     assert source.stat().st_ino == source_inode
 
-    custom = writer.add_file(source, "notes", dest="custom/place.txt")
+    custom = writer.add_file(source, "x-notes", dest="custom/place.txt")
     assert custom.path == "custom/place.txt"
-    assert custom.role == "notes"
+    assert custom.role == "x-notes"
     assert (folder / "custom" / "place.txt").read_bytes() == payload
     assert (folder / "custom" / "place.txt").stat().st_ino != source_inode
     assert not (folder / "notes" / "outside.txt").exists()
@@ -412,7 +412,7 @@ def test_finish_accepts_valid_provenance_robot(tmp_path, robot):
     source.write_text("a", encoding="utf-8")
     folder = tmp_path / "run"
     writer = RunWriter(folder)
-    writer.add_file(source, "log")
+    writer.add_file(source, "x-log")
     writer.finish(
         trial="t",
         verdict="PASS",
@@ -463,7 +463,7 @@ def test_finish_refuses_invalid_provenance_robot_and_writes_nothing(tmp_path, ba
     source.write_text("a", encoding="utf-8")
     folder = tmp_path / "run"
     writer = RunWriter(folder)
-    writer.add_file(source, "log")
+    writer.add_file(source, "x-log")
     with pytest.raises(RunVerificationError, match="provenance/robot"):
         writer.finish(
             trial="t",
@@ -480,7 +480,7 @@ def test_finish_accepts_legacy_string_robot_and_keeps_object_emission(tmp_path):
     source.write_text("a", encoding="utf-8")
     legacy = tmp_path / "legacy"
     writer = RunWriter(legacy)
-    writer.add_file(source, "log")
+    writer.add_file(source, "x-log")
     writer.finish(
         trial="t",
         verdict="PASS",
@@ -495,7 +495,7 @@ def test_finish_accepts_legacy_string_robot_and_keeps_object_emission(tmp_path):
     typed = {"name": "fixture-bot"}
     folder = tmp_path / "typed"
     writer = RunWriter(folder)
-    writer.add_file(source, "log")
+    writer.add_file(source, "x-log")
     writer.finish(
         trial="t",
         verdict="PASS",
@@ -519,7 +519,7 @@ def test_finish_refuses_sha256_with_trailing_newline_and_writes_nothing(tmp_path
     monkeypatch.setattr(run, "sha256_file", sha256_with_trailing_newline)
     folder = tmp_path / "run"
     writer = RunWriter(folder)
-    writer.add_file(source, "log")
+    writer.add_file(source, "x-log")
     with pytest.raises(RunVerificationError, match="sha256") as raised:
         writer.finish(trial="t", verdict="PASS", started_at="2026-12-07T06:00:00Z")
     assert not (folder / RUN_FILE).exists()
@@ -528,20 +528,13 @@ def test_finish_refuses_sha256_with_trailing_newline_and_writes_nothing(tmp_path
     )
 
 
-@pytest.mark.parametrize(
-    "robot",
-    [
-        {"name": "mock", "distribution": "  "},
-        {"name": "mock", "vendor": "acme"},
-    ],
-    ids=["spaces-only-distribution", "unknown-key"],
-)
-def test_finish_keeps_spaces_only_distribution_and_unknown_robot_keys(tmp_path, robot):
+def test_finish_keeps_spaces_only_distribution(tmp_path):
+    robot = {"name": "mock", "distribution": "  "}
     source = tmp_path / "a.txt"
     source.write_text("a", encoding="utf-8")
     folder = tmp_path / "run"
     writer = RunWriter(folder)
-    writer.add_file(source, "log")
+    writer.add_file(source, "x-log")
     writer.finish(
         trial="t",
         verdict="PASS",
@@ -571,7 +564,7 @@ def _finish_with_provenance(tmp_path, provenance, name="run"):
     source.write_text("a", encoding="utf-8")
     folder = tmp_path / name
     writer = RunWriter(folder)
-    writer.add_file(source, "log")
+    writer.add_file(source, "x-log")
     writer.finish(
         trial="t",
         verdict="PASS",

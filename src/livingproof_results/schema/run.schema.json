@@ -4,6 +4,7 @@
   "title": "Living Proof run result",
   "description": "run.json: the results contract. It lists every file in the run folder and carries the run-level fields.",
   "type": "object",
+  "additionalProperties": false,
   "required": ["format", "id", "trial", "verdict", "started_at", "provenance", "evaluators", "artifacts"],
   "properties": {
     "format": {"const": "livingproof-run-result/2.0.0"},
@@ -12,8 +13,13 @@
       "type": "string",
       "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$(?!\\n)"
     },
+    "extensions": {
+      "description": "The one place for experimental, unspecified data. Every other object is closed: an unknown key anywhere else is a schema error.",
+      "type": "object"
+    },
     "trial": {
       "type": "object",
+      "additionalProperties": false,
       "required": ["name"],
       "properties": {"name": {"type": "string", "minLength": 1}}
     },
@@ -26,12 +32,43 @@
     },
     "provenance": {
       "type": "object",
+      "additionalProperties": false,
       "properties": {
+        "verifier_version": {
+          "description": "Version of livingproof-verifier that wrote the run.",
+          "type": "string"
+        },
+        "config_ref": {
+          "description": "File name of the verifier configuration.",
+          "type": "string"
+        },
+        "config_sha256": {
+          "description": "SHA-256 of the verifier configuration file.",
+          "type": "string"
+        },
+        "commit": {
+          "description": "Commit the run was made from, or null when the verifier was not told one.",
+          "type": ["string", "null"]
+        },
+        "completed_at": {
+          "description": "When the verifier finished the run.",
+          "type": "string"
+        },
+        "ci_run_url": {
+          "description": "URL of the CI run, or null when the verifier was not told one.",
+          "type": ["string", "null"]
+        },
+        "verifier": {
+          "description": "Deprecated. Free-text verifier label from early 2.x fixtures. Writers emit verifier_version.",
+          "deprecated": true,
+          "type": "string"
+        },
         "robot": {
           "description": "Optional robot that ran the trial. Absent for evidence-only runs. Writers emit the object. A string is deprecated: it is the legacy form from before this object and is still accepted.",
           "oneOf": [
             {
               "type": "object",
+              "additionalProperties": false,
               "required": ["name"],
               "properties": {
                 "name": {
@@ -54,6 +91,7 @@
         "simulator": {
           "description": "Optional simulator that ran the trial. Absent when no simulator ran.",
           "type": "object",
+          "additionalProperties": false,
           "required": ["name"],
           "properties": {
             "name": {
@@ -84,6 +122,7 @@
       "type": "array",
       "items": {
         "type": "object",
+        "additionalProperties": false,
         "required": ["id", "version", "verdict", "artifacts"],
         "properties": {
           "id": {"type": "string", "minLength": 1},
@@ -103,14 +142,11 @@
       "type": "array",
       "items": {
         "type": "object",
+        "additionalProperties": false,
         "required": ["id", "role", "path", "sha256", "media_type"],
         "properties": {
           "id": {"type": "string", "minLength": 1},
-          "role": {
-            "description": "Open string. Unknown roles are valid. The reserved role observation is a sim or robot recording, such as MCAP; the writer requires trial.",
-            "type": "string",
-            "minLength": 1
-          },
+          "role": {"$ref": "#/$defs/role"},
           "evaluator": {"type": "string", "minLength": 1},
           "trial": {"type": "string", "minLength": 1},
           "path": {
@@ -125,6 +161,24 @@
     }
   },
   "$defs": {
-    "verdict": {"enum": ["PASS", "FAIL", "INCONCLUSIVE"]}
+    "verdict": {"enum": ["PASS", "FAIL", "INCONCLUSIVE"]},
+    "role": {
+      "description": "A named role, or an x- prefixed role for anything else. The reserved role observation is a sim or robot recording, such as MCAP; the writer requires trial.",
+      "anyOf": [
+        {
+          "enum": [
+            "file",
+            "evaluator-result",
+            "evaluator-output",
+            "evidence-manifest",
+            "observation",
+            "thresholds",
+            "stop-record",
+            "video"
+          ]
+        },
+        {"type": "string", "pattern": "^x-[a-z0-9][a-z0-9-]*$(?!\\n)"}
+      ]
+    }
   }
 }

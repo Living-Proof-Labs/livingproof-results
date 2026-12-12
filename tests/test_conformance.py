@@ -9,6 +9,7 @@ from click.testing import CliRunner
 from livingproof_results import (
     BAD_FIXTURES,
     GOLDEN_RUN_ID,
+    ROLES,
     ConformanceError,
     RunWriter,
     assert_conforms,
@@ -70,17 +71,8 @@ def test_golden_run_holds_evaluator_result_evidence_media_and_unknown_role(golde
     run = open_run(golden_run(golden))
     assert run.id == GOLDEN_RUN_ID
     roles = {artifact.role for artifact in run.artifacts}
-    assert {"evaluator-result", "evidence-manifest", "image"} <= roles
-    known = {
-        "evaluator-result",
-        "evidence-manifest",
-        "image",
-        "video",
-        "log",
-        "file",
-        "observation",
-    }
-    assert roles - known == {"x-vendor-thermal"}
+    assert {"evaluator-result", "evidence-manifest", "file", "observation"} <= roles
+    assert roles - set(ROLES) == {"x-vendor-thermal"}
     (evaluator,) = run.manifest["evaluators"]
     assert evaluator["artifacts"] == [a.id for a in run.find(role="evaluator-result")]
 
