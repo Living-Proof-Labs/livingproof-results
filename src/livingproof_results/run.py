@@ -474,19 +474,33 @@ class RunWriter:
         verdict: str,
         started_at: str | None = None,
         provenance: Mapping[str, Any] | None = None,
+        scenario: Mapping[str, Any] | None = None,
+        world: Mapping[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """Return the ``run.json`` object for the current state."""
+        """Return the ``run.json`` object for the current state.
+
+        ``scenario`` and ``world`` (each ``{"id", "version", "sha256"}``) are written only when given.
+        """
         trial_obj = {"name": trial} if isinstance(trial, str) else dict(trial)
-        return {
+        manifest: dict[str, Any] = {
             "format": RUN_FORMAT,
             "id": self.id,
             "trial": trial_obj,
-            "verdict": verdict,
-            "started_at": started_at if started_at is not None else _utc_now(),
-            "provenance": dict(provenance or {}),
-            "evaluators": [dict(e) for e in self._evaluators],
-            "artifacts": [a.to_dict() for a in self._artifacts.values()],
         }
+        if scenario is not None:
+            manifest["scenario"] = dict(scenario)
+        if world is not None:
+            manifest["world"] = dict(world)
+        manifest.update(
+            {
+                "verdict": verdict,
+                "started_at": started_at if started_at is not None else _utc_now(),
+                "provenance": dict(provenance or {}),
+                "evaluators": [dict(e) for e in self._evaluators],
+                "artifacts": [a.to_dict() for a in self._artifacts.values()],
+            }
+        )
+        return manifest
 
     def finish(
         self,
@@ -495,11 +509,18 @@ class RunWriter:
         verdict: str,
         started_at: str | None = None,
         provenance: Mapping[str, Any] | None = None,
+        scenario: Mapping[str, Any] | None = None,
+        world: Mapping[str, Any] | None = None,
     ) -> Path:
         """Verify the folder and write ``run.json`` last. Returns its path."""
         self._require_open()
         manifest = self.manifest(
-            trial=trial, verdict=verdict, started_at=started_at, provenance=provenance
+            trial=trial,
+            verdict=verdict,
+            started_at=started_at,
+            provenance=provenance,
+            scenario=scenario,
+            world=world,
         )
         problems = verify_manifest(self.folder, manifest)
         problems.extend(observation_trial_problems(manifest))
