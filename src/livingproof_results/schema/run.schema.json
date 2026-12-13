@@ -23,6 +23,28 @@
       "required": ["name"],
       "properties": {"name": {"type": "string", "minLength": 1}}
     },
+    "scenario": {
+      "description": "Optional scenario the run was graded against: its id, its version and the sha256 of the scenario spec file the run used. Absent in runs that do not record it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "version", "sha256"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^[a-z][a-z0-9-]*$(?!\\n)"},
+        "version": {"type": "string", "minLength": 1},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$(?!\\n)"}
+      }
+    },
+    "world": {
+      "description": "Optional world the trial ran in: its id, its version and the sha256 of the world document the run used. Absent in runs that do not record it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "version", "sha256"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^[a-z][a-z0-9-]*$(?!\\n)"},
+        "version": {"type": "string", "minLength": 1},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$(?!\\n)"}
+      }
+    },
     "verdict": {"$ref": "#/$defs/verdict"},
     "started_at": {
       "description": "RFC 3339 date-time.",
