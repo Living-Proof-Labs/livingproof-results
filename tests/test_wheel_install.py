@@ -18,18 +18,23 @@ SCHEMA_MEMBER = "livingproof_results/schema/run.schema.json"
 GOLDEN_MEMBER = "livingproof_results/golden"
 
 CLEAN_WHEEL_PROBE = """
-import json, sys
+import hashlib, json, sys
 from importlib.metadata import entry_points
 from importlib.resources import files
 from jsonschema import Draft202012Validator
 import livingproof_results
-from livingproof_results import verify_run
+from livingproof_results import RunSnapshot, select_latest_snapshot, verify_run
 
 schema = json.loads((files("livingproof_results") / "schema" / "run.schema.json").read_text("utf-8"))
 golden = sys.argv[1]
 legacy = sys.argv[2]
 manifest = json.loads(open(golden + "/run.json", encoding="utf-8").read())
-legacy_manifest = json.loads(open(legacy + "/run.json", encoding="utf-8").read())
+with open(legacy + "/run.json", "rb") as f:
+    legacy_bytes = f.read()
+legacy_manifest = json.loads(legacy_bytes)
+snapshot = RunSnapshot.from_manifest(
+    legacy_manifest, manifest_sha256=hashlib.sha256(legacy_bytes).hexdigest()
+)
 print(json.dumps({
     "package": livingproof_results.__file__,
     "schema_errors": [e.message for e in Draft202012Validator(schema).iter_errors(manifest)],
@@ -38,6 +43,7 @@ print(json.dumps({
         e.message for e in Draft202012Validator(schema).iter_errors(legacy_manifest)
     ],
     "legacy_verified": verify_run(legacy).id,
+    "legacy_selected_revision": select_latest_snapshot(snapshot.run_id, (snapshot,)).revision,
     "legacy_robot": legacy_manifest["provenance"]["robot"],
     "commands": sorted(f"{ep.name}={ep.value}" for ep in entry_points(group="livingproof.commands")),
     "capability": sorted(ep.name for ep in entry_points(group="livingproof.capability.commands")),
@@ -194,6 +200,7 @@ def test_clean_wheel_install_at_every_floor_ships_schema_entry_point_and_cli(tmp
     assert report["verified"] == GOLDEN_RUN_ID
     assert report["legacy_schema_errors"] == []
     assert report["legacy_verified"] == GOLDEN_RUN_ID
+    assert report["legacy_selected_revision"] == 1
     assert report["legacy_robot"] == "fixture-bot"
     assert report["commands"] == ["results=livingproof_results.cli:results"]
     assert report["capability"] == []
