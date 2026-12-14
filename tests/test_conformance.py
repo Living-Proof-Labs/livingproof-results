@@ -38,7 +38,7 @@ REQUIRED_DEFECTS = {
     "dot-dot-path",
     "absolute-path",
     "symlink-escape",
-    "duplicate-artifact-ids",
+    "duplicate-paths",
     "schema-violation",
     # Added in review: each rule gets a conformance-level fixture of its own.
     "run-id-mismatch",
@@ -71,10 +71,11 @@ def test_golden_run_holds_evaluator_result_evidence_media_and_unknown_role(golde
     run = open_run(golden_run(golden))
     assert run.id == GOLDEN_RUN_ID
     roles = {artifact.role for artifact in run.artifacts}
-    assert {"evaluator-result", "evidence-manifest", "file", "observation"} <= roles
+    assert {"evaluator-result", "file", "observation"} <= roles
     assert roles - set(ROLES) == {"x-vendor-thermal"}
     (evaluator,) = run.manifest["evaluators"]
-    assert evaluator["artifacts"] == [a.id for a in run.find(role="evaluator-result")]
+    assert evaluator["id"] == "scenario"
+    assert evaluator["title"] == "Scenario"
 
 
 def _mcap_opcodes(data: bytes) -> list[int]:
@@ -99,14 +100,10 @@ def test_golden_run_has_one_mcap_observation(golden):
     observations = [item for item in manifest["artifacts"] if item["role"] == "observation"]
     assert len(observations) == 1
     entry = observations[0]
-    relative = "trials/walk-hallway/observation/observations.mcap"
-    assert entry["id"] == relative
-    assert entry["trial"] == "walk-hallway"
+    relative = "trial/observations.mcap"
     assert entry["media_type"] == "application/x-mcap"
     assert entry["path"] == relative
-    payload = (
-        run_dir / "trials" / "walk-hallway" / "observation" / "observations.mcap"
-    ).read_bytes()
+    payload = (run_dir / "trial" / "observations.mcap").read_bytes()
     assert entry["sha256"] == hashlib.sha256(payload).hexdigest()
     opcodes = _mcap_opcodes(payload)
     assert opcodes[0] == _MCAP_HEADER
@@ -122,22 +119,25 @@ def test_golden_matches_what_the_writer_and_index_rebuild_produce(golden, tmp_pa
     original = open_run(golden_run(golden))
     rebuilt_store = tmp_path / "rebuilt"
     writer = RunWriter(rebuilt_store / "runs" / original.id, run_id=original.id)
-    by_id = {}
     for artifact in original.artifacts:
-        by_id[artifact.id] = writer.add_file(
+        writer.add_file(
             original.path(artifact),
             artifact.role,
-            evaluator=artifact.evaluator,
-            trial=artifact.trial,
+            title=artifact.title,
+            description=artifact.description,
+            producer=artifact.producer,
+            dest=artifact.path,
         )
     for entry in original.manifest["evaluators"]:
         writer.add_evaluator(
             entry["id"],
+            title=entry["title"],
             version=entry["version"],
+            description=entry.get("description"),
             grading=entry.get("grading"),
             verdict=entry["verdict"],
             result_format=entry.get("result_format"),
-            artifacts=[by_id[ref] for ref in entry["artifacts"]],
+            reasons=entry.get("reasons"),
         )
     manifest = original.manifest
     writer.finish(
@@ -193,14 +193,6 @@ def test_cli_verify_fails_each_bad_fixture_with_its_error(tmp_path, name):
     assert BAD_FIXTURES[name] in result.output
 
 
-@pytest.mark.parametrize("name", ["observation-without-trial", "observation-trial-mismatch"])
-def test_cli_verify_run_folder_fails_observation_trial_defects(tmp_path, name):
-    run_folder = golden_run(make_bad_fixture(name, tmp_path / name))
-    result = _invoke("verify", str(run_folder))
-    assert result.exit_code == 1
-    assert BAD_FIXTURES[name] in result.output
-
-
 def test_results_folder_without_index_or_with_stray_entries_fails(golden):
     (golden / "index.json").unlink()
     assert "index.json must be a regular file" in conformance_problems(golden)
@@ -230,73 +222,3 @@ def test_symlink_fixtures_fail_clearly_where_symlinks_cannot_be_made(tmp_path, m
     monkeypatch.setattr("livingproof_results.conformance.os.symlink", refuse)
     with pytest.raises(OSError, match="cannot create symlinks"):
         make_bad_fixture("symlink-escape", tmp_path / "x")
-
-
-@pytest.mark.parametrize("trial", ["", "   "], ids=["empty", "spaces"])
-def test_conformance_flags_empty_observation_trial(golden, trial):
-    run_dir = golden_run(golden)
-    manifest = json.loads((run_dir / RUN_FILE).read_text(encoding="utf-8"))
-    idx, entry = next(
-        (i, a) for i, a in enumerate(manifest["artifacts"]) if a["role"] == "observation"
-    )
-    entry["trial"] = trial
-    (run_dir / RUN_FILE).write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-
-    problems = conformance_problems(golden)
-    assert any(f"artifacts/{idx}" in p and "observation" in p and "trial" in p for p in problems), (
-        problems
-    )
-    with pytest.raises(ConformanceError):
-        check_conformance(golden)
-    result = _invoke("verify", str(golden))
-    assert result.exit_code == 1
-    assert f"artifacts/{idx}" in result.output
-
-
-def test_whitespace_only_run_trial_name_fails_conformance_and_verify(golden):
-    run_dir = golden_run(golden)
-    manifest = json.loads((run_dir / RUN_FILE).read_text(encoding="utf-8"))
-    manifest["trial"]["name"] = "   "
-    (run_dir / RUN_FILE).write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-
-    problems = conformance_problems(run_dir)
-    assert any(
-        "role 'observation'" in problem
-        and "trial 'walk-hallway'" in problem
-        and "does not match run trial '   '" in problem
-        for problem in problems
-    ), problems
-    result = _invoke("verify", str(run_dir))
-    assert result.exit_code == 1
-    assert "trial 'walk-hallway'" in result.output
-    assert "does not match run trial '   '" in result.output
-
-
-def test_conformance_flags_observation_trial_mismatch_with_both_names(golden):
-    run_dir = golden_run(golden)
-    manifest = json.loads((run_dir / RUN_FILE).read_text(encoding="utf-8"))
-    idx, entry = next(
-        (i, a) for i, a in enumerate(manifest["artifacts"]) if a["role"] == "observation"
-    )
-    entry["trial"] = "other-trial"
-    (run_dir / RUN_FILE).write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-
-    problems = conformance_problems(golden)
-    assert any(
-        f"artifacts/{idx}" in p
-        and "observation" in p
-        and "other-trial" in p
-        and "walk-hallway" in p
-        for p in problems
-    ), problems
-
-
-@pytest.mark.parametrize("role", ["file", "evaluator-result", "x-vendor-thermal"])
-def test_conformance_allows_non_observation_roles_without_trial(tmp_path, role):
-    source = tmp_path / "note.bin"
-    source.write_bytes(b"x")
-    run_dir = tmp_path / "run"
-    writer = RunWriter(run_dir)
-    writer.add_file(source, role)
-    writer.finish(trial="walk-hallway", verdict="PASS", started_at="2026-12-07T06:00:00Z")
-    assert conformance_problems(run_dir) == []

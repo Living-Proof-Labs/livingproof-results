@@ -40,7 +40,7 @@ def test_save_run_refuses_failing_folder_and_leaves_store_unchanged(
     if existing_store:
         store.save_run(results, build_run(tmp_path, name="other"))
     before = _tree(results)
-    (run_folder / "evaluators" / "scenario" / "walk-hallway.json").write_text("tampered", "utf-8")
+    (run_folder / "evaluators" / "scenario" / "result.json").write_text("tampered", "utf-8")
     with pytest.raises(RunVerificationError, match="sha256 mismatch"):
         store.save_run(results, run_folder)
     assert _tree(results) == before
@@ -54,7 +54,7 @@ def test_save_run_reverifies_the_copy_before_it_lands(tmp_path, run_folder, monk
 
     def corrupting_copy(source, target):
         real_copy(source, target)
-        (target / "evaluators" / "scenario" / "walk-hallway.json").write_text("torn", "utf-8")
+        (target / "evaluators" / "scenario" / "result.json").write_text("torn", "utf-8")
 
     monkeypatch.setattr(store, "_copy_run_tree", corrupting_copy)
     with pytest.raises(RunVerificationError, match="sha256 mismatch"):
@@ -107,7 +107,7 @@ def test_load_run_refuses_non_empty_dest_and_tampered_store(tmp_path, run_folder
     (busy / "keep.txt").write_text("k", encoding="utf-8")
     with pytest.raises(FileExistsError):
         store.load_run(results, stored.name, busy)
-    (stored / "trials" / "walk-hallway" / "video" / "camera.mp4").write_bytes(b"changed")
+    (stored / "video" / "camera.mp4").write_bytes(b"changed")
     with pytest.raises(RunVerificationError):
         store.load_run(results, stored.name, tmp_path / "out")
     assert not (tmp_path / "out").exists()

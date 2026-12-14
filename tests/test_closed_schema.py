@@ -120,12 +120,15 @@ def test_writer_refuses_an_unknown_role_before_copying(tmp_path):
     folder = tmp_path / "run"
     writer = RunWriter(folder)
     with pytest.raises(ValueError):
-        writer.add_file(source, "screencast", trial="walk-hallway")
+        writer.add_file(source, "screencast", title="Screencast", description="Video.")
     with pytest.raises(ValueError):
-        writer.target_path("clip.webm", "screencast", trial="walk-hallway")
+        writer.target_path("clip.webm", "screencast")
     assert list(folder.iterdir()) == []
     assert writer.artifacts == []
-    assert writer.add_file(source, "x-screencast", trial="walk-hallway").role == "x-screencast"
+    assert (
+        writer.add_file(source, "x-screencast", title="Screencast", description="Video.").role
+        == "x-screencast"
+    )
 
 
 def test_writer_refuses_a_manifest_with_an_unknown_key(tmp_path):

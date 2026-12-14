@@ -205,33 +205,22 @@ def default_layout(
     source_name: str,
     role: str,
     *,
-    evaluator: str | None = None,
-    trial: str | None = None,
+    producer: str | None = None,
 ) -> str:
     """Return the default run-relative path for a file.
 
-    - ``evaluator-result`` with evaluator and trial: ``evaluators/<evaluator>/<trial><suffix>``
-    - otherwise ``[evaluators/<evaluator>/][trials/<trial>/][<role>/]<name>``, where the
-      role folder is omitted for role ``file``.
+    - ``evaluator-result`` with evaluator producer: ``evaluators/<producer>/result<suffix>``
+    - otherwise ``[evaluators/<producer>/][<role>/]<name>``, where the role folder is
+      omitted for role ``file``.
     """
     name = _check_segment(source_name, "File name")
-    if role == ROLE_EVALUATOR_RESULT and evaluator and trial:
+    evaluator = producer if producer is not None and producer != "verifier" else None
+    if role == ROLE_EVALUATOR_RESULT and evaluator:
         suffix = "".join(PurePosixPath(name).suffixes)
-        return (
-            "/".join(
-                (
-                    "evaluators",
-                    _check_segment(evaluator, "Evaluator"),
-                    _check_segment(trial, "Trial"),
-                )
-            )
-            + suffix
-        )
+        return f"evaluators/{_check_segment(evaluator, 'Producer')}/result{suffix}"
     parts: list[str] = []
     if evaluator is not None:
-        parts += ["evaluators", _check_segment(evaluator, "Evaluator")]
-    if trial is not None:
-        parts += ["trials", _check_segment(trial, "Trial")]
+        parts += ["evaluators", _check_segment(evaluator, "Producer")]
     if role != ROLE_FILE:
         parts.append(_check_segment(role, "Role"))
     parts.append(name)
@@ -277,34 +266,39 @@ def write_json_atomic(path: Path, payload: Any) -> None:
 class Artifact:
     """One file listed in ``run.json``."""
 
-    id: str
-    role: str
     path: str
     sha256: str
     media_type: str
-    evaluator: str | None = None
-    trial: str | None = None
+    size_bytes: int
+    title: str
+    description: str
+    role: str
+    producer: str
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> "Artifact":
         return cls(
-            id=data["id"],
-            role=data["role"],
             path=data["path"],
             sha256=data["sha256"],
             media_type=data["media_type"],
-            evaluator=data.get("evaluator"),
-            trial=data.get("trial"),
+            size_bytes=data["size_bytes"],
+            title=data["title"],
+            description=data["description"],
+            role=data["role"],
+            producer=data["producer"],
         )
 
     def to_dict(self) -> dict[str, Any]:
-        data: dict[str, Any] = {"id": self.id, "role": self.role}
-        if self.evaluator is not None:
-            data["evaluator"] = self.evaluator
-        if self.trial is not None:
-            data["trial"] = self.trial
-        data.update({"path": self.path, "sha256": self.sha256, "media_type": self.media_type})
-        return data
+        return {
+            "path": self.path,
+            "sha256": self.sha256,
+            "media_type": self.media_type,
+            "size_bytes": self.size_bytes,
+            "title": self.title,
+            "description": self.description,
+            "role": self.role,
+            "producer": self.producer,
+        }
 
 
 class RunWriter:
@@ -339,8 +333,7 @@ class RunWriter:
         name: str,
         role: str,
         *,
-        evaluator: str | None = None,
-        trial: str | None = None,
+        producer: str = "verifier",
         dest: str | None = None,
         source: Path | None = None,
     ) -> tuple[str, Path]:
@@ -356,17 +349,11 @@ class RunWriter:
             raise ValueError("role must be a non-empty string.")
         if not is_valid_role(role):
             raise ValueError(f"role {role!r} is not a named role; use the x- prefix for others.")
-        # Blank and non-string trials are missing. Checked before a copy, an in-place
-        # registration, or a parent folder is created, including when dest is set.
-        if role == ROLE_OBSERVATION and (not isinstance(trial, str) or not trial.strip()):
-            raise ValueError(f"role {ROLE_OBSERVATION!r} requires trial; got trial={trial!r}.")
+        if not isinstance(producer, str) or not producer.strip():
+            raise ValueError("producer must be a non-empty string.")
         if source is not None and not source.is_file():
             raise FileNotFoundError(f"Source file does not exist: {source}")
-        relative = (
-            dest
-            if dest is not None
-            else default_layout(name, role, evaluator=evaluator, trial=trial)
-        )
+        relative = dest if dest is not None else default_layout(name, role, producer=producer)
         target = resolve_in_folder(self.folder, relative)
         if relative in self._paths:
             raise ValueError(f"Path {relative!r} is already registered in this run.")
@@ -377,14 +364,13 @@ class RunWriter:
         name: str,
         role: str,
         *,
-        evaluator: str | None = None,
-        trial: str | None = None,
+        producer: str = "verifier",
     ) -> Path:
         """Return the absolute path where :meth:`add_file` would place ``name``.
 
         The path is the one :meth:`add_file` uses with no ``dest`` for the same
-        ``name``, ``role``, ``evaluator`` and ``trial``. The parent folder is
-        created. No file is written and nothing is registered.
+        ``name``, ``role``, and ``producer``. The parent folder is created. No file
+        is written and nothing is registered.
 
         Write the file at the returned path, then pass that path to :meth:`add_file`
         to record it in place (no copy).
@@ -392,8 +378,7 @@ class RunWriter:
         _relative, target = self._prepare_destination(
             name,
             role,
-            evaluator=evaluator,
-            trial=trial,
+            producer=producer,
         )
         target.parent.mkdir(parents=True, exist_ok=True)
         return target.absolute()
@@ -403,10 +388,10 @@ class RunWriter:
         source: Path,
         role: str,
         *,
-        evaluator: str | None = None,
-        trial: str | None = None,
+        title: str,
+        description: str,
+        producer: str = "verifier",
         dest: str | None = None,
-        artifact_id: str | None = None,
     ) -> Artifact:
         """Copy ``source`` into the run folder and register it with ``role``.
 
@@ -414,56 +399,83 @@ class RunWriter:
         the file at that path (the path :meth:`target_path` returned, or ``dest``),
         in which case it is registered in place and not copied.
         """
+        if not isinstance(title, str) or not title.strip():
+            raise ValueError("title must be a non-empty string.")
+        if not isinstance(description, str) or not description.strip():
+            raise ValueError("description must be a non-empty string.")
         source = Path(source)
         relative, target = self._prepare_destination(
             source.name,
             role,
-            evaluator=evaluator,
-            trial=trial,
+            producer=producer,
             dest=dest,
             source=source,
         )
-        identifier = artifact_id if artifact_id is not None else relative
-        if identifier in self._artifacts:
-            raise ValueError(f"Artifact id {identifier!r} is already registered in this run.")
         if not (target.exists() and target.resolve() == source.resolve()):
             _copy_file(source, target)
         artifact = Artifact(
-            id=identifier,
-            role=role,
             path=relative,
             sha256=sha256_file(target),
             media_type=media_type_for(relative),
-            evaluator=evaluator,
-            trial=trial,
+            size_bytes=target.stat().st_size,
+            title=title,
+            description=description,
+            role=role,
+            producer=producer,
         )
-        self._artifacts[identifier] = artifact
+        self._artifacts[relative] = artifact
         self._paths.add(relative)
         return artifact
 
-    def save_file(self, source: Path, dest: str | None = None) -> Artifact:
+    def save_file(
+        self,
+        source: Path,
+        *,
+        title: str,
+        description: str,
+        producer: str = "verifier",
+        dest: str | None = None,
+    ) -> Artifact:
         """Thin alias of :meth:`add_file` that registers role ``file``."""
-        return self.add_file(source, ROLE_FILE, dest=dest)
+        return self.add_file(
+            source,
+            ROLE_FILE,
+            title=title,
+            description=description,
+            producer=producer,
+            dest=dest,
+        )
 
     def add_evaluator(
         self,
         evaluator_id: str,
         *,
+        title: str,
         version: str,
         verdict: str,
-        artifacts: Iterable[str | Artifact] = (),
+        description: str | None = None,
         grading: str | None = None,
         result_format: str | None = None,
+        reasons: Iterable[str] | None = None,
     ) -> dict[str, Any]:
-        """Record one evaluator's verdict and the ids of its artifacts."""
+        """Record one evaluator's verdict and metadata."""
         self._require_open()
-        entry: dict[str, Any] = {"id": evaluator_id, "version": version}
+        if not isinstance(title, str) or not title.strip():
+            raise ValueError("title must be a non-empty string.")
+        entry: dict[str, Any] = {
+            "id": evaluator_id,
+            "title": title,
+            "version": version,
+        }
+        if description is not None:
+            entry["description"] = description
         if grading is not None:
             entry["grading"] = grading
         entry["verdict"] = verdict
         if result_format is not None:
             entry["result_format"] = result_format
-        entry["artifacts"] = [a.id if isinstance(a, Artifact) else a for a in artifacts]
+        if reasons is not None:
+            entry["reasons"] = list(reasons)
         self._evaluators.append(entry)
         return entry
 
@@ -523,38 +535,12 @@ class RunWriter:
             world=world,
         )
         problems = verify_manifest(self.folder, manifest)
-        problems.extend(observation_trial_problems(manifest))
         if problems:
             raise RunVerificationError(self.folder, problems)
         target = self.folder / RUN_FILE
         write_json_atomic(target, manifest)
         self._finished = True
         return target
-
-
-def observation_trial_problems(manifest: Mapping[str, Any]) -> list[str]:
-    """Return conformance and writer problems for ``observation`` artifact trial fields."""
-    artifacts = manifest.get("artifacts")
-    if not isinstance(artifacts, list):
-        return []
-    trial_obj = manifest.get("trial")
-    run_trial = trial_obj.get("name") if isinstance(trial_obj, Mapping) else None
-    problems: list[str] = []
-    for index, entry in enumerate(artifacts):
-        if not isinstance(entry, Mapping) or entry.get("role") != ROLE_OBSERVATION:
-            continue
-        obs_trial = entry.get("trial")
-        if not isinstance(obs_trial, str) or not obs_trial.strip():
-            problems.append(
-                f"artifacts/{index}: role {ROLE_OBSERVATION!r} requires a non-empty trial"
-            )
-        # Exact match whenever the run trial name is a string, including whitespace-only.
-        elif isinstance(run_trial, str) and obs_trial != run_trial:
-            problems.append(
-                f"artifacts/{index}: role {ROLE_OBSERVATION!r} trial {obs_trial!r} "
-                f"does not match run trial {run_trial!r}"
-            )
-    return problems
 
 
 def _listed_files(folder: Path) -> set[str]:
@@ -575,16 +561,21 @@ def verify_manifest(folder: Path, manifest: Any) -> list[str]:
     artifacts = manifest.get("artifacts")
     if not isinstance(artifacts, list):
         return problems
-    seen_ids: set[str] = set()
+    evaluator_ids = {
+        e["id"]
+        for e in (manifest.get("evaluators") or [])
+        if isinstance(e, dict) and isinstance(e.get("id"), str)
+    }
     seen_paths: set[str] = set()
     for index, entry in enumerate(artifacts):
         if not isinstance(entry, dict):
             continue
-        artifact_id = entry.get("id")
-        if isinstance(artifact_id, str):
-            if artifact_id in seen_ids:
-                problems.append(f"artifacts/{index}: duplicate artifact id {artifact_id!r}")
-            seen_ids.add(artifact_id)
+        producer = entry.get("producer")
+        if isinstance(producer, str) and producer != "verifier" and producer not in evaluator_ids:
+            problems.append(
+                f"artifacts/{index}: unknown producer {producer!r} "
+                "(must be 'verifier' or an evaluator id in this run)"
+            )
         relative = entry.get("path")
         if not isinstance(relative, str):
             continue
@@ -602,6 +593,7 @@ def verify_manifest(folder: Path, manifest: Any) -> list[str]:
         expected = entry.get("sha256")
         try:
             actual = sha256_file(target, follow_symlinks=False)
+            actual_size = target.lstat().st_size
         except OSError as exc:
             problems.append(f"artifacts/{index}: cannot read {relative!r}: {exc}")
             continue
@@ -610,12 +602,16 @@ def verify_manifest(folder: Path, manifest: Any) -> list[str]:
                 f"artifacts/{index}: sha256 mismatch for {relative!r}: "
                 f"run.json says {expected}, file is {actual}"
             )
-    for index, evaluator in enumerate(manifest.get("evaluators") or []):
-        if not isinstance(evaluator, dict):
-            continue
-        for ref in evaluator.get("artifacts") or []:
-            if isinstance(ref, str) and ref not in seen_ids:
-                problems.append(f"evaluators/{index}: unknown artifact id {ref!r}")
+        expected_size = entry.get("size_bytes")
+        if (
+            isinstance(expected_size, int)
+            and not isinstance(expected_size, bool)
+            and expected_size != actual_size
+        ):
+            problems.append(
+                f"artifacts/{index}: size_bytes mismatch for {relative!r}: "
+                f"run.json says {expected_size}, file is {actual_size}"
+            )
     if folder.is_dir():
         for extra in sorted(_listed_files(folder) - seen_paths):
             problems.append(f"unlisted file {extra!r} is not in run.json")
@@ -641,26 +637,24 @@ class Run:
         self,
         *,
         role: str | None = None,
-        evaluator: str | None = None,
-        trial: str | None = None,
+        producer: str | None = None,
     ) -> list[Artifact]:
         """Return artifacts matching every given filter, in ``run.json`` order."""
         return [
             artifact
             for artifact in self.artifacts
             if (role is None or artifact.role == role)
-            and (evaluator is None or artifact.evaluator == evaluator)
-            and (trial is None or artifact.trial == trial)
+            and (producer is None or artifact.producer == producer)
         ]
 
-    def artifact(self, artifact_id: str) -> Artifact:
+    def artifact(self, path: str) -> Artifact:
         for artifact in self.artifacts:
-            if artifact.id == artifact_id:
+            if artifact.path == path:
                 return artifact
-        raise KeyError(f"No artifact {artifact_id!r} in run {self.id!r}.")
+        raise KeyError(f"No artifact {path!r} in run {self.id!r}.")
 
     def path(self, artifact: Artifact | str) -> Path:
-        """Return the safe absolute location of an artifact (object or id)."""
+        """Return the safe absolute location of an artifact (object or path)."""
         item = self.artifact(artifact) if isinstance(artifact, str) else artifact
         return resolve_in_folder(self.folder, item.path)
 

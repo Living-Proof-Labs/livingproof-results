@@ -168,15 +168,27 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["id", "version", "verdict", "artifacts"],
+        "required": ["id", "title", "version", "verdict"],
         "properties": {
           "id": {"type": "string", "minLength": 1},
+          "title": {
+            "description": "Human-readable name of the evaluator, supplied by the evaluator.",
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "description": {
+            "description": "Optional short description of what the evaluator checks.",
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          },
           "version": {"type": "string", "minLength": 1},
           "grading": {"type": "string"},
           "verdict": {"$ref": "#/$defs/verdict"},
           "result_format": {"type": "string"},
-          "artifacts": {
-            "description": "Ids of entries in the run's artifacts list.",
+          "reasons": {
+            "description": "Optional reasons explaining an INCONCLUSIVE or FAIL verdict.",
             "type": "array",
             "items": {"type": "string", "minLength": 1}
           }
@@ -184,23 +196,43 @@
       }
     },
     "artifacts": {
+      "description": "Ordered list of every file in the run folder. Declared order is the display order.",
       "type": "array",
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["id", "role", "path", "sha256", "media_type"],
+        "required": ["path", "sha256", "media_type", "size_bytes", "title", "description", "role", "producer"],
         "properties": {
-          "id": {"type": "string", "minLength": 1},
-          "role": {"$ref": "#/$defs/role"},
-          "evaluator": {"type": "string", "minLength": 1},
-          "trial": {"type": "string", "minLength": 1},
           "path": {
             "description": "Canonical forward-slash path relative to the run folder: not absolute, no '.', '..' or empty segments, no backslashes, not run.json.",
             "type": "string",
             "pattern": "^(?!/)(?!run\\.json$)(?!.*\\\\)(?!.*//)(?!(.*/)?\\.\\.?(/|$))[^\\u0000]*[^/\\u0000]$"
           },
           "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$(?!\\n)"},
-          "media_type": {"type": "string", "pattern": "^[A-Za-z0-9!#$&^_.+-]+/[A-Za-z0-9!#$&^_.+-]+"}
+          "media_type": {"type": "string", "pattern": "^[A-Za-z0-9!#$&^_.+-]+/[A-Za-z0-9!#$&^_.+-]+"},
+          "size_bytes": {
+            "description": "File size in bytes (Schema.org MediaObject contentSize).",
+            "type": "integer",
+            "minimum": 0
+          },
+          "title": {
+            "description": "Short human-readable file name in sentence case (a few words, no file extension, path, or ids; e.g. 'Screencast', 'Path plot'). Schema.org MediaObject name.",
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "description": {
+            "description": "Plain-text accessible description (one or two sentences, no Markdown or HTML) explaining what the file shows and, if not obvious, how to open or use it. Schema.org MediaObject description.",
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "role": {"$ref": "#/$defs/role"},
+          "producer": {
+            "description": "Who produced the file: 'verifier' (display name 'Trial recording') or the evaluator's id.",
+            "type": "string",
+            "minLength": 1
+          }
         }
       }
     }
@@ -208,7 +240,7 @@
   "$defs": {
     "verdict": {"enum": ["PASS", "FAIL", "INCONCLUSIVE"]},
     "role": {
-      "description": "A named role, or an x- prefixed role for anything else. The reserved role observation is a sim or robot recording, such as MCAP; the writer requires trial.",
+      "description": "A named role used for placement and filtering only, or an x- prefixed role for anything else.",
       "anyOf": [
         {
           "enum": [
