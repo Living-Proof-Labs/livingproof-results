@@ -45,6 +45,17 @@ The `(?!\n)` after `$` is there because Python's `$` matches before a final newl
 
 Schemas will ship inside the versioned Python package, so consumers will pin a contract version the same way they pin code.
 
+### Selecting a run revision
+
+`RunSnapshot.from_manifest` reads the run ID and revision from already verified
+manifest metadata. Pass the SHA-256 of the exact manifest bytes, not of the archive.
+A missing revision means revision 1. `select_latest_snapshot(run_id, candidates)`
+selects the highest accepted revision for that run, collapses identical copies,
+and rejects conflicting digests at the same revision. Storage adapters must fail
+if their lookup is incomplete rather than passing a partial list. The selector
+does not fetch, modify, or publish run folders, and it does not change the shipped
+manifest schema or the local store's immutable-save behavior.
+
 ## Writer
 
 `RunWriter` builds one run folder. `add_file` copies a file in and records its `role`, `title`, `description`, `producer`, `size_bytes`, SHA-256 and media type. `finish()` writes `run.json` last.

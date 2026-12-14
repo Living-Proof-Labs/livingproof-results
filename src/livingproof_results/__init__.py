@@ -41,6 +41,11 @@ from livingproof_results.run import (
     schema_text,
     verify_run,
 )
+from livingproof_results.snapshot import (
+    RunSnapshot,
+    SnapshotConflictError,
+    select_latest_snapshot,
+)
 from livingproof_results.store import (
     DEFAULT_PAGE_LIMIT,
     MAX_PAGE_LIMIT,
@@ -74,8 +79,10 @@ __all__ = [
     "CorruptRunWarning",
     "Page",
     "Run",
+    "RunSnapshot",
     "RunVerificationError",
     "RunWriter",
+    "SnapshotConflictError",
     "StoreUnavailableError",
     "__version__",
     "assert_conforms",
@@ -94,5 +101,6 @@ __all__ = [
     "run_ids",
     "save_run",
     "schema_text",
+    "select_latest_snapshot",
     "verify_run",
 ]

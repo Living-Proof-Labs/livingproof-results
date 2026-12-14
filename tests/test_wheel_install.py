@@ -18,20 +18,27 @@ SCHEMA_MEMBER = "livingproof_results/schema/run.schema.json"
 GOLDEN_MEMBER = "livingproof_results/golden"
 
 CLEAN_WHEEL_PROBE = """
-import json, sys
+import hashlib, json, sys
+from pathlib import Path
 from importlib.metadata import entry_points
 from importlib.resources import files
 from jsonschema import Draft202012Validator
 import livingproof_results
-from livingproof_results import verify_run
+from livingproof_results import RunSnapshot, select_latest_snapshot, verify_run
 
 schema = json.loads((files("livingproof_results") / "schema" / "run.schema.json").read_text("utf-8"))
 golden = sys.argv[1]
-manifest = json.loads(open(golden + "/run.json", encoding="utf-8").read())
+manifest_bytes = (Path(golden) / "run.json").read_bytes()
+manifest = json.loads(manifest_bytes)
+verified = verify_run(golden)
+snapshot = RunSnapshot.from_manifest(
+    manifest, manifest_sha256=hashlib.sha256(manifest_bytes).hexdigest()
+)
 print(json.dumps({
     "package": livingproof_results.__file__,
     "schema_errors": [e.message for e in Draft202012Validator(schema).iter_errors(manifest)],
-    "verified": verify_run(golden).id,
+    "verified": verified.id,
+    "selected_revision": select_latest_snapshot(verified.id, (snapshot,)).revision,
     "commands": sorted(f"{ep.name}={ep.value}" for ep in entry_points(group="livingproof.commands")),
     "capability": sorted(ep.name for ep in entry_points(group="livingproof.capability.commands")),
 }))
@@ -185,6 +192,7 @@ def test_clean_wheel_install_at_every_floor_ships_schema_entry_point_and_cli(tmp
     assert Path(report["package"]).is_relative_to(venv_dir)
     assert report["schema_errors"] == []
     assert report["verified"] == GOLDEN_RUN_ID
+    assert report["selected_revision"] == 1
     assert report["commands"] == ["results=livingproof_results.cli:results"]
     assert report["capability"] == []
     # The PyPI prepare job runs this exact command against each staged distribution.
