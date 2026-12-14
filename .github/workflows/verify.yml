@@ -114,11 +114,14 @@ jobs:
     name: system-test (not required)
     needs: [package-candidate]
     if: ${{ !cancelled() && needs.package-candidate.result == 'success' }}
-    uses: Living-Proof-Labs/livingproof/.github/workflows/system-test.yml@eb4f41d1b6e7eb2aff9db02deff67074a69342d4 # v4.8.7
+    uses: Living-Proof-Labs/livingproof/.github/workflows/system-test.yml@771a729ab17a37a13e0aaf4d5d752f2407df4de8 # v17.0.0
     permissions:
       contents: read
       actions: read
     with:
+      # Keep the fixture workflow and the Results 4-compatible runtime paired.
+      image-ref: ghcr.io/living-proof-labs/livingproof:17.0.0@sha256:c060c01ae8e9b9e72794943b3f80c179f8cebeae274efc4ae226416a48819e63
+      expected-verifier-version: '20.0.0'
       candidate-artifact: ${{ needs.package-candidate.outputs.artifact-name }}
       summary-label: Results candidate
       artifact-prefix: results-candidate
