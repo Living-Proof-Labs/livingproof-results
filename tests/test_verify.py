@@ -4,7 +4,7 @@ import os
 
 import pytest
 
-from livingproof_results import RunVerificationError, RunWriter, verify_run
+from livingproof_results import RunVerificationError, verify_run
 from livingproof_results.run import RUN_FILE, schema_errors
 
 
@@ -31,30 +31,13 @@ def test_verify_accepts_a_run_without_an_observation(run_folder):
     assert verify_run(run_folder).id
 
 
-def test_verify_accepts_an_observation_entry_without_trial(tmp_path):
-    source = tmp_path / "observations.mcap"
-    source.write_bytes(b"\x89MCAP0\r\n")
-    folder = tmp_path / "run"
-    writer = RunWriter(folder)
-    writer.add_file(source, "observation", trial="walk-hallway")
-    writer.finish(trial="walk-hallway", verdict="PASS", started_at="2026-12-07T06:00:00Z")
-    manifest = json.loads((folder / RUN_FILE).read_text(encoding="utf-8"))
-    (entry,) = [item for item in manifest["artifacts"] if item["role"] == "observation"]
-    del entry["trial"]
-    (folder / RUN_FILE).write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-    assert schema_errors(manifest) == []
-    verified = verify_run(folder)
-    (found,) = verified.find(role="observation")
-    assert found.trial is None
-
-
 def test_verify_fails_on_missing_file(run_folder):
-    (run_folder / "evaluators" / "scenario" / "walk-hallway.json").unlink()
+    (run_folder / "evaluators" / "scenario" / "result.json").unlink()
     assert any("missing file" in p for p in _problems(run_folder))
 
 
 def test_verify_fails_on_sha256_mismatch(run_folder):
-    (run_folder / "evaluators" / "scenario" / "walk-hallway.json").write_text("{}", "utf-8")
+    (run_folder / "evaluators" / "scenario" / "result.json").write_text("{}", "utf-8")
     assert any("sha256 mismatch" in p for p in _problems(run_folder))
 
 
@@ -67,15 +50,15 @@ def test_verify_fails_on_unsafe_path(run_folder, bad):
 def test_verify_fails_on_symlink_escape(tmp_path, run_folder):
     outside = tmp_path / "outside.json"
     outside.write_text('{"verdict": "PASS"}\n', encoding="utf-8")
-    target = run_folder / "evaluators" / "scenario" / "walk-hallway.json"
+    target = run_folder / "evaluators" / "scenario" / "result.json"
     target.unlink()
     os.symlink(outside, target)
     assert any("escapes" in p for p in _problems(run_folder))
 
 
-def test_verify_fails_on_duplicate_artifact_ids(run_folder):
-    _edit(run_folder, lambda m: m["artifacts"][1].update(id=m["artifacts"][0]["id"]))
-    assert any("duplicate artifact id" in p for p in _problems(run_folder))
+def test_verify_fails_on_duplicate_paths(run_folder):
+    _edit(run_folder, lambda m: m["artifacts"][1].update(path=m["artifacts"][0]["path"]))
+    assert any("duplicate path" in p for p in _problems(run_folder))
 
 
 def test_verify_fails_on_schema_violation(run_folder):
@@ -83,12 +66,10 @@ def test_verify_fails_on_schema_violation(run_folder):
     assert any(p.startswith("schema:") and "verdict" in p for p in _problems(run_folder))
 
 
-def test_verify_fails_on_unlisted_file_and_unknown_evaluator_artifact(run_folder):
+def test_verify_fails_on_unlisted_file(run_folder):
     (run_folder / "stray.txt").write_text("x", encoding="utf-8")
-    _edit(run_folder, lambda m: m["evaluators"][0]["artifacts"].append("nope"))
     problems = _problems(run_folder)
     assert any("unlisted file 'stray.txt'" in p for p in problems)
-    assert any("unknown artifact id 'nope'" in p for p in problems)
 
 
 def test_verify_fails_without_run_json(tmp_path):
@@ -120,12 +101,12 @@ def test_verify_flags_fifo_in_run_folder(run_folder):
 
 
 def test_verify_refuses_symlinked_artifact_inside_the_run_folder(run_folder):
-    target = run_folder / "evaluators" / "scenario" / "walk-hallway.json"
+    target = run_folder / "evaluators" / "scenario" / "result.json"
     real = target.with_name("walk-hallway-real.json")
     target.rename(real)
     os.symlink(real.name, target)
     problems = _problems(run_folder)
-    assert any("is a symlink at 'evaluators/scenario/walk-hallway.json'" in p for p in problems)
+    assert any("is a symlink at 'evaluators/scenario/result.json'" in p for p in problems)
     assert not any("sha256 mismatch" in p for p in problems)
 
 
@@ -150,7 +131,7 @@ def test_run_path_never_returns_a_symlink(run_folder):
 def test_sha256_without_following_refuses_a_symlink(run_folder):
     from livingproof_results.run import sha256_file
 
-    target = run_folder / "evaluators" / "scenario" / "walk-hallway.json"
+    target = run_folder / "evaluators" / "scenario" / "result.json"
     link = run_folder / "link.json"
     os.symlink(target, link)
     assert sha256_file(link) == sha256_file(target)

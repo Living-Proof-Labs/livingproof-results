@@ -24,11 +24,9 @@ from pathlib import Path
 from typing import Any
 
 from livingproof_results.run import (
-    ROLE_EVIDENCE_MANIFEST,
     ROLE_FILE,
     ROLE_OBSERVATION,
     RUN_FILE,
-    observation_trial_problems,
     read_manifest,
     verify_manifest,
 )
@@ -96,15 +94,15 @@ def _tampered_hash(root: Path) -> None:
 
 
 def _missing_file(root: Path) -> None:
-    _artifact_file(golden_run(root), ROLE_EVIDENCE_MANIFEST).unlink()
+    _artifact_file(golden_run(root), ROLE_FILE).unlink()
 
 
 def _dot_dot_path(root: Path) -> None:
-    _edit_manifest(golden_run(root), _set_path(ROLE_EVIDENCE_MANIFEST, "../evidence.json"))
+    _edit_manifest(golden_run(root), _set_path(ROLE_FILE, "../evidence.json"))
 
 
 def _absolute_path(root: Path) -> None:
-    _edit_manifest(golden_run(root), _set_path(ROLE_EVIDENCE_MANIFEST, "/etc/evidence.json"))
+    _edit_manifest(golden_run(root), _set_path(ROLE_FILE, "/etc/evidence.json"))
 
 
 def _symlink(target: Path, link: Path) -> None:
@@ -141,12 +139,12 @@ def _run_id_mismatch(root: Path) -> None:
 
 
 def _unlisted_file(root: Path) -> None:
-    (golden_run(root) / "trials" / "walk-hallway" / "notes.txt").write_text("x\n", "utf-8")
+    (golden_run(root) / "trial" / "notes.txt").write_text("x\n", "utf-8")
 
 
 def _unlisted_symlink(root: Path) -> None:
     run = golden_run(root)
-    _symlink(Path("walk-hallway.json"), run / "evaluators" / "scenario" / "latest.json")
+    _symlink(Path("result.json"), run / "evaluators" / "scenario" / "latest.json")
 
 
 def _write_derived_index(root: Path) -> None:
@@ -155,9 +153,9 @@ def _write_derived_index(root: Path) -> None:
     )
 
 
-def _duplicate_artifact_ids(root: Path) -> None:
+def _duplicate_paths(root: Path) -> None:
     def change(manifest: dict[str, Any]) -> None:
-        manifest["artifacts"][1]["id"] = manifest["artifacts"][0]["id"]
+        manifest["artifacts"][1]["path"] = manifest["artifacts"][0]["path"]
 
     _edit_manifest(golden_run(root), change)
 
@@ -206,12 +204,10 @@ _MUTATIONS: dict[str, Callable[[Path], None]] = {
     "unlisted-file": _unlisted_file,
     "unlisted-symlink": _unlisted_symlink,
     "run-id-mismatch": _run_id_mismatch,
-    "duplicate-artifact-ids": _duplicate_artifact_ids,
+    "duplicate-paths": _duplicate_paths,
     "duplicate-run-ids": _duplicate_run_ids,
     "schema-violation": _schema_violation,
     "stale-index": _stale_index,
-    "observation-without-trial": _observation_without_trial,
-    "observation-trial-mismatch": _observation_trial_mismatch,
 }
 
 BAD_FIXTURES: dict[str, str] = {
@@ -220,16 +216,14 @@ BAD_FIXTURES: dict[str, str] = {
     "dot-dot-path": "must not contain '..'",
     "absolute-path": "must be relative",
     "symlink-escape": "escapes the run folder",
-    "symlinked-artifact": "is a symlink at 'trials/walk-hallway/frame-0001.png'",
-    "unlisted-file": "unlisted file 'trials/walk-hallway/notes.txt'",
+    "symlinked-artifact": "is a symlink at 'trial/frame-0001.png'",
+    "unlisted-file": "unlisted file 'trial/notes.txt'",
     "unlisted-symlink": "unlisted file 'evaluators/scenario/latest.json'",
     "run-id-mismatch": "does not match its folder name",
-    "duplicate-artifact-ids": "duplicate artifact id",
+    "duplicate-paths": "duplicate path",
     "duplicate-run-ids": "duplicate run id",
     "schema-violation": "schema: format",
     "stale-index": "index.json does not match",
-    "observation-without-trial": "role 'observation' requires a non-empty trial",
-    "observation-trial-mismatch": "does not match run trial",
 }
 """Each bad fixture name and the text its conformance problem must contain."""
 
@@ -256,9 +250,7 @@ def _run_problems(folder: Path) -> list[str]:
     except (OSError, ValueError) as exc:
         problems = getattr(exc, "problems", None)
         return list(problems) if problems else [str(exc)]
-    problems = verify_manifest(folder, manifest)
-    problems.extend(observation_trial_problems(manifest))
-    return problems
+    return verify_manifest(folder, manifest)
 
 
 def _results_problems(root: Path) -> list[str]:

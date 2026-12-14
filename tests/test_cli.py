@@ -26,7 +26,7 @@ def test_cli_save_list_files_load_round_trip(tmp_path, run_folder):
 
     files = _invoke("files", run_id, "--store", str(store_dir), "--role", "video", "--json")
     (video,) = json.loads(files.output)
-    assert video["path"] == "trials/walk-hallway/video/camera.mp4"
+    assert video["path"] == "video/camera.mp4"
 
     dest = tmp_path / "loaded"
     assert _invoke("load", run_id, "--store", str(store_dir), "--dest", str(dest)).exit_code == 0
