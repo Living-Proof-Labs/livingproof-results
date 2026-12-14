@@ -29,15 +29,29 @@ def build_run(base: Path, *, name: str = "run", run_id: str | None = None) -> Pa
     (sources / "thermal.bin").write_bytes(bytes(range(256)))
     folder = base / name
     writer = RunWriter(folder, run_id=run_id)
-    result = writer.add_file(
+    writer.add_file(
         sources / "walk-hallway.json",
         "evaluator-result",
-        evaluator="scenario",
-        trial="walk-hallway",
+        title="Scenario result",
+        description="Result of the scenario evaluator.",
+        producer="scenario",
     )
-    writer.add_file(sources / "camera.mp4", "video", trial="walk-hallway")
-    writer.add_file(sources / "thermal.bin", "x-thermal-frames", evaluator="thermal")
-    writer.add_evaluator("scenario", version="1.2.3", verdict="PASS", artifacts=[result])
+    writer.add_file(
+        sources / "camera.mp4",
+        "video",
+        title="Screencast",
+        description="Video recording of the trial.",
+        producer="verifier",
+    )
+    writer.add_file(
+        sources / "thermal.bin",
+        "x-thermal-frames",
+        title="Thermal frames",
+        description="Raw thermal frames from the sensor.",
+        producer="thermal",
+    )
+    writer.add_evaluator("scenario", title="Scenario", version="1.2.3", verdict="PASS")
+    writer.add_evaluator("thermal", title="Thermal", version="1.0.0", verdict="PASS")
     writer.finish(
         trial="walk-hallway",
         verdict="PASS",

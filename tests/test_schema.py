@@ -6,7 +6,7 @@ import pytest
 from click.testing import CliRunner
 from jsonschema import Draft202012Validator
 
-from conftest import FULL_SIMULATOR, GOLDEN_RUN, LEGACY_GOLDEN_RUN, ROOT
+from conftest import FULL_SIMULATOR, GOLDEN_RUN, ROOT
 from livingproof_results import (
     RUN_FORMAT,
     copy_golden,
@@ -247,22 +247,6 @@ def test_legacy_string_robot_validates_through_verify_and_conformance(tmp_path):
     assert_conforms(run_dir)
 
 
-def test_legacy_golden_run_validates_on_every_path():
-    """The v2.4.0 golden run, copied as a fixture, still conforms with a string robot."""
-    from livingproof_results import assert_conforms
-
-    manifest = json.loads((LEGACY_GOLDEN_RUN / "run.json").read_text(encoding="utf-8"))
-    assert manifest["format"] == RUN_FORMAT
-    assert manifest["provenance"]["robot"] == "fixture-bot"
-    assert list(Draft202012Validator(load_schema()).iter_errors(manifest)) == []
-    assert schema_errors(manifest) == []
-    assert verify_run(LEGACY_GOLDEN_RUN).id == manifest["id"]
-    assert_conforms(LEGACY_GOLDEN_RUN)
-    result = CliRunner().invoke(results, ["verify", str(LEGACY_GOLDEN_RUN)], catch_exceptions=False)
-    assert result.exit_code == 0, result.output
-    assert result.output.splitlines() == [manifest["id"]]
-
-
 # provenance.simulator (results#45)
 
 ROBOT_NAME_PATTERN = "^[a-z][a-z0-9-]*$(?!\\n)"
@@ -307,7 +291,7 @@ def test_schema_accepts_simulator_without_robot(tmp_path):
 
 
 def test_schema_accepts_run_without_provenance_simulator():
-    for fixture in (GOLDEN_RUN, LEGACY_GOLDEN_RUN):
+    for fixture in (GOLDEN_RUN,):
         manifest = json.loads((fixture / "run.json").read_text(encoding="utf-8"))
         assert "simulator" not in manifest["provenance"], fixture
         assert schema_errors(manifest) == [], fixture

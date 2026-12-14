@@ -15,56 +15,52 @@
   "evaluators": [
     {
       "id": "scenario",
-      "version": "1.0.0",
-      "grading": "robot",
-      "verdict": "PASS",
-      "result_format": "livingproof-scenario-result/1.0.0",
-      "artifacts": [
-        "evaluators/scenario/walk-hallway.json"
-      ]
+      "title": "Scenario",
+      "version": "1.2.3",
+      "description": "Checks recorded trial behavior against the scenario specification.",
+      "verdict": "PASS"
     }
   ],
   "artifacts": [
     {
-      "id": "evaluators/scenario/walk-hallway.json",
-      "role": "evaluator-result",
-      "evaluator": "scenario",
-      "trial": "walk-hallway",
-      "path": "evaluators/scenario/walk-hallway.json",
+      "path": "evaluators/scenario/result.json",
       "sha256": "1c18dddecece5f57c8b4415eeb3b493946bfb812f08e98c5387a784c29a71f55",
-      "media_type": "application/json"
+      "media_type": "application/json",
+      "size_bytes": 167,
+      "title": "Scenario result",
+      "description": "The scenario evaluator's verdict and the checks behind it, as JSON.",
+      "role": "evaluator-result",
+      "producer": "scenario"
     },
     {
-      "id": "trials/walk-hallway/evidence-manifest/evidence.json",
-      "role": "evidence-manifest",
-      "trial": "walk-hallway",
-      "path": "trials/walk-hallway/evidence-manifest/evidence.json",
-      "sha256": "1ca698e538dc8e0b4eb358f28244525210f6518c772d31dea02f198af1598405",
-      "media_type": "application/json"
-    },
-    {
-      "id": "trials/walk-hallway/frame-0001.png",
-      "role": "file",
-      "trial": "walk-hallway",
-      "path": "trials/walk-hallway/frame-0001.png",
+      "path": "trial/frame-0001.png",
       "sha256": "552fa54fd23f1a4750e7e9ba2db9d266c0458189f913235ec9f82937697d6d37",
-      "media_type": "image/png"
+      "media_type": "image/png",
+      "size_bytes": 69,
+      "title": "Camera frame",
+      "description": "Sample camera frame captured during the trial.",
+      "role": "file",
+      "producer": "verifier"
     },
     {
-      "id": "trials/walk-hallway/observation/observations.mcap",
-      "role": "observation",
-      "trial": "walk-hallway",
-      "path": "trials/walk-hallway/observation/observations.mcap",
+      "path": "trial/observations.mcap",
       "sha256": "3e4ec9ef9c55cb3d0d15c58cd45d8ea277049d76a333ac1fa7c77dd93e2981bc",
-      "media_type": "application/x-mcap"
+      "media_type": "application/x-mcap",
+      "size_bytes": 301,
+      "title": "Trial observations",
+      "description": "Robot state recorded during the trial, as an MCAP file readable with the mcap Python package.",
+      "role": "observation",
+      "producer": "verifier"
     },
     {
-      "id": "trials/walk-hallway/x-vendor-thermal/thermal.bin",
-      "role": "x-vendor-thermal",
-      "trial": "walk-hallway",
-      "path": "trials/walk-hallway/x-vendor-thermal/thermal.bin",
+      "path": "trial/thermal.bin",
       "sha256": "fdeab9acf3710362bd2658cdc9a29e8f9c757fcf9811603a8c447cd1d9151108",
-      "media_type": "application/octet-stream"
+      "media_type": "application/octet-stream",
+      "size_bytes": 64,
+      "title": "Thermal frames",
+      "description": "Raw thermal frames from the vendor sensor.",
+      "role": "x-vendor-thermal",
+      "producer": "verifier"
     }
   ]
 }

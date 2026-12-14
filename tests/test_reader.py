@@ -15,15 +15,15 @@ def test_unknown_role_validates_and_is_found(run_folder):
     assert [a.path for a in found] == ["evaluators/thermal/x-thermal-frames/thermal.bin"]
 
 
-def test_find_by_role_evaluator_and_trial(run_folder):
+def test_find_by_role_and_producer(run_folder):
     reader = open_run(run_folder)
-    assert [a.role for a in reader.find(evaluator="scenario")] == ["evaluator-result"]
-    assert [a.role for a in reader.find(trial="walk-hallway")] == ["evaluator-result", "video"]
-    assert [a.role for a in reader.find(role="video", trial="walk-hallway")] == ["video"]
-    assert reader.find(role="video", evaluator="scenario") == []
-    (result,) = reader.find(role="evaluator-result", evaluator="scenario", trial="walk-hallway")
-    assert reader.path(result) == run_folder / "evaluators" / "scenario" / "walk-hallway.json"
-    assert reader.path(result.id).read_text(encoding="utf-8") == '{"verdict": "PASS"}\n'
+    assert [a.role for a in reader.find(producer="scenario")] == ["evaluator-result"]
+    assert [a.role for a in reader.find(producer="verifier")] == ["video"]
+    assert [a.role for a in reader.find(role="video", producer="verifier")] == ["video"]
+    assert reader.find(role="video", producer="scenario") == []
+    (result,) = reader.find(role="evaluator-result", producer="scenario")
+    assert reader.path(result) == run_folder / "evaluators" / "scenario" / "result.json"
+    assert reader.path(result.path).read_text(encoding="utf-8") == '{"verdict": "PASS"}\n'
 
 
 @pytest.mark.parametrize(

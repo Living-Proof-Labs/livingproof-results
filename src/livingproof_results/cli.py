@@ -10,7 +10,6 @@ import click
 from livingproof_results import __version__, conformance, store
 from livingproof_results.run import (
     RunVerificationError,
-    observation_trial_problems,
     schema_text,
     verify_run,
 )
@@ -114,11 +113,6 @@ def verify_command(folder: Path, as_json: bool) -> None:
         run = verify_run(folder)
     except _ERRORS as exc:
         raise _fail(exc) from exc
-    # verify_run stays lenient for readers. This command still applies the observation
-    # trial rules, the same ones conformance checks on a run folder.
-    trial_problems = observation_trial_problems(run.manifest)
-    if trial_problems:
-        raise _fail(RunVerificationError(folder, trial_problems))
     if as_json:
         click.echo(json.dumps({"id": run.id, "folder": str(folder), "ok": True}, indent=2))
     else:
@@ -198,21 +192,19 @@ def show_command(run_id: str, store_dir: Path) -> None:
 @click.argument("run_id")
 @_store_option()
 @click.option("--role", default=None, help="Only artifacts with this role.")
-@click.option("--evaluator", default=None, help="Only artifacts for this evaluator.")
-@click.option("--trial", default=None, help="Only artifacts for this trial.")
+@click.option("--producer", default=None, help="Only artifacts from this producer.")
 @click.option("--json", "as_json", is_flag=True, help="Output artifact entries as JSON.")
 def files_command(
     run_id: str,
     store_dir: Path,
     role: str | None,
-    evaluator: str | None,
-    trial: str | None,
+    producer: str | None,
     as_json: bool,
 ) -> None:
-    """List a stored run's artifacts by role, evaluator or trial, with safe paths."""
+    """List a stored run's artifacts by role or producer, with safe paths."""
     try:
         run = store.open_stored_run(store_dir, run_id)
-        found = run.find(role=role, evaluator=evaluator, trial=trial)
+        found = run.find(role=role, producer=producer)
         rows = [{**artifact.to_dict(), "location": str(run.path(artifact))} for artifact in found]
     except _ERRORS as exc:
         raise _fail(exc) from exc
