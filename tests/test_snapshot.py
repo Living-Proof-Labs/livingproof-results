@@ -94,3 +94,30 @@ def test_rejects_invalid_run_identity(run_id):
 def test_rejects_an_invalid_manifest_digest(digest):
     with pytest.raises(ValueError, match="SHA-256"):
         RunSnapshot(RUN_ID, digest)
+
+
+def test_verify_explicit_snapshot_revision(tmp_path):
+    from shutil import copytree
+
+    folder = tmp_path / "run"
+    copytree(GOLDEN_RUN, folder)
+    path = folder / "run.json"
+    manifest = json.loads(path.read_bytes())
+    manifest["revision"] = 2
+    path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    verified = verify_run(folder)
+    assert verified.manifest["revision"] == 2
+    snapshot = RunSnapshot.from_manifest(
+        verified.manifest, manifest_sha256=hashlib.sha256(path.read_bytes()).hexdigest()
+    )
+    assert snapshot.revision == 2
+
+
+@pytest.mark.parametrize("revision", [0, -1, False, True, 1.0, 1.5, "2", None])
+def test_schema_rejects_invalid_explicit_snapshot_revision(revision):
+    from livingproof_results.run import schema_errors
+
+    manifest = json.loads((GOLDEN_RUN / "run.json").read_bytes())
+    manifest["revision"] = revision
+    assert any(problem.startswith("schema: revision:") for problem in schema_errors(manifest))

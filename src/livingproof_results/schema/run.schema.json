@@ -13,6 +13,11 @@
       "type": "string",
       "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$(?!\\n)"
     },
+    "revision": {
+      "description": "Immutable snapshot revision. When omitted, readers treat this as revision 1.",
+      "type": "integer",
+      "minimum": 1
+    },
     "extensions": {
       "description": "The one place for experimental, unspecified data. Every other object is closed: an unknown key anywhere else is a schema error.",
       "type": "object"
