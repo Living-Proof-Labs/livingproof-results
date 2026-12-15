@@ -211,7 +211,7 @@
           "path": {
             "description": "Canonical forward-slash path relative to the run folder: not absolute, no '.', '..' or empty segments, no backslashes, not run.json.",
             "type": "string",
-            "pattern": "^(?!/)(?!run\\.json$(?!\\n))(?!.*\\\\)(?!.*//)(?!(.*/)?\\.\\.?(/|$(?!\\n)))[^\\u0000]*[^\\/\\u0000]$(?!\\n)"
+            "pattern": "^(?!/)(?!run\\.json$(?!\\n))(?![\\s\\S]*\\\\)(?![\\s\\S]*//)(?!([\\s\\S]*/)?\\.\\.?(/|$(?!\\n)))[^\\u0000]*[^\\/\\u0000]$(?!\\n)"
           },
           "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$(?!\\n)"},
           "media_type": {"type": "string", "pattern": "^[A-Za-z0-9!#$&^_.+\\-]+/[A-Za-z0-9!#$&^_.+\\-]+$(?!\\n)"},

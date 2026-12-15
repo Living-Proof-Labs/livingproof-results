@@ -571,6 +571,13 @@ def test_schema_patterns_compile_under_js_u_and_v_and_match_python(node):
             "a/",
             "a//b",
             "a\\b",
+            "a\nb\\c",
+            "a\rb\\c",
+            "a\u2028b\\c",
+            "a\r//c",
+            "a\n//c",
+            "a\n/..",
+            "a\r/..",
         ],
         "/properties/artifacts/items/properties/sha256/pattern": sha256_samples,
         "/properties/artifacts/items/properties/media_type/pattern": [
