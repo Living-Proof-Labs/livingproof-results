@@ -1,4 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
+import os
+import shutil
+from collections.abc import Callable, Mapping
 from pathlib import Path
 
 import pytest
@@ -6,6 +9,27 @@ import pytest
 from livingproof_results import GOLDEN_RUN_ID, RunWriter
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def require_node(
+    environ: Mapping[str, str] = os.environ,
+    which: Callable[[str], str | None] = shutil.which,
+) -> str:
+    """Return the node executable; skip locally without it, but fail in CI (CI=true)."""
+    node_bin = which("node")
+    if node_bin is not None:
+        return node_bin
+    message = "node is needed to run the JS regex parity checks"
+    if environ.get("CI", "").lower() == "true":
+        pytest.fail(f"{message}, and CI must not skip them")
+    pytest.skip(message)
+
+
+@pytest.fixture
+def node() -> str:
+    return require_node()
+
+
 # The golden results folder that ships in the package (read-only in tests; copy before editing).
 GOLDEN_STORE = ROOT / "src" / "livingproof_results" / "golden"
 GOLDEN_RUN = GOLDEN_STORE / "runs" / GOLDEN_RUN_ID
