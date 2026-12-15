@@ -97,7 +97,7 @@ jobs:
       - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
       - name: Build candidate wheel, source archive, and checksums
         id: package
-        uses: Living-Proof-Labs/pypi-action/.github/actions/package-python@308f1e5f4990069a4646dcc663a07b7f84f59241 # v1.3.0
+        uses: Living-Proof-Labs/pypi-action/.github/actions/package-python@5aa1bb9fed6832865728f2cb8bdd2824d6df99c9 # v1.3.1
         with:
           version: ${{ needs.release-candidate.outputs.pep440-version }}
           out-dir: dist
@@ -114,7 +114,7 @@ jobs:
     name: system-test (not required)
     needs: [package-candidate]
     if: ${{ !cancelled() && needs.package-candidate.result == 'success' }}
-    uses: Living-Proof-Labs/livingproof/.github/workflows/system-test.yml@771a729ab17a37a13e0aaf4d5d752f2407df4de8 # v17.0.0
+    uses: Living-Proof-Labs/livingproof/.github/workflows/system-test.yml@817d9df55dacd5349dfd793e3aac738a6224362d # v17.0.1
     permissions:
       contents: read
       actions: read
@@ -133,7 +133,7 @@ jobs:
     timeout-minutes: 10
     permissions: {}
     steps:
-      - uses: Living-Proof-Labs/release-action/.github/actions/verification-gate@v1.5.0
+      - uses: Living-Proof-Labs/release-action/.github/actions/verification-gate@v1.5.3
         with:
           needs: ${{ toJSON(needs) }}
           required-jobs: verify, manual, release-candidate, package-candidate
