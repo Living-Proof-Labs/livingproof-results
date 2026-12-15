@@ -93,10 +93,14 @@ def schema_errors(manifest: Any) -> list[str]:
     """Return schema violations of ``manifest`` against the shipped schema (empty if valid)."""
     validator = Draft202012Validator(_schema())
     errors = sorted(validator.iter_errors(manifest), key=lambda e: list(e.absolute_path))
-    return [
+    messages = [
         f"schema: {'/'.join(str(p) for p in error.absolute_path) or '<root>'}: {error.message}"
         for error in errors
     ]
+    if not messages and isinstance(manifest, dict) and "revision" in manifest:
+        if type(manifest["revision"]) is not int:
+            messages.append("schema: revision: expected a positive integer revision")
+    return messages
 
 
 def is_valid_role(role: Any) -> bool:
