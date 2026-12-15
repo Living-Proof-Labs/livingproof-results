@@ -49,6 +49,14 @@ def test_schema_rejects_wrong_format_and_verdict():
     assert any(p.startswith("schema: verdict:") for p in problems)
 
 
+def test_schema_accepts_none_verdict_with_reasons():
+    manifest = json.loads((GOLDEN_RUN / "run.json").read_text(encoding="utf-8"))
+    manifest["verdict"] = "NONE"
+    manifest["evaluators"][0]["verdict"] = "NONE"
+    manifest["evaluators"][0]["reasons"] = ["Informational evaluator; no judgement made."]
+    assert schema_errors(manifest) == []
+
+
 def test_schema_allows_optional_artifact_scope():
     manifest = json.loads((GOLDEN_RUN / "run.json").read_text(encoding="utf-8"))
     for artifact in manifest["artifacts"]:

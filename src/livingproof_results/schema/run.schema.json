@@ -193,7 +193,7 @@
           "verdict": {"$ref": "#/$defs/verdict"},
           "result_format": {"type": "string"},
           "reasons": {
-            "description": "Optional reasons explaining an INCONCLUSIVE or FAIL verdict.",
+            "description": "Optional reasons explaining an INCONCLUSIVE, FAIL, or NONE verdict.",
             "type": "array",
             "items": {"type": "string", "minLength": 1}
           }
@@ -243,7 +243,7 @@
     }
   },
   "$defs": {
-    "verdict": {"enum": ["PASS", "FAIL", "INCONCLUSIVE"]},
+    "verdict": {"enum": ["PASS", "FAIL", "INCONCLUSIVE", "NONE"]},
     "role": {
       "description": "A named role used for placement and filtering only, or an x- prefixed role for anything else.",
       "anyOf": [
