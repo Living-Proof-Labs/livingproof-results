@@ -5,10 +5,12 @@
 carries the run-level fields. A folder without ``run.json`` is not a run.
 """
 
+import calendar
 import hashlib
 import json
 import mimetypes
 import os
+import re
 import secrets
 import shutil
 import stat
@@ -22,7 +24,7 @@ from importlib.resources import files
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from jsonschema import Draft202012Validator
+from jsonschema import Draft202012Validator, FormatChecker
 
 RUN_FORMAT = "livingproof-run-result/2.0.0"
 RUN_FILE = "run.json"
@@ -61,6 +63,43 @@ _EXTRA_MEDIA_TYPES = {
 # Built-in tables only, so the result never depends on the host's /etc/mime.types.
 _MIME = mimetypes.MimeTypes(filenames=())
 
+_RFC3339_DATE_TIME = re.compile(
+    r"^([0-9]{4})-([0-9]{2})-([0-9]{2})[Tt]"
+    r"([0-9]{2}):([0-9]{2}):([0-9]{2})(?:\.[0-9]+)?"
+    r"(?:[Zz]|([+\-])([0-9]{2}):([0-9]{2}))$(?!\n)",
+    re.ASCII,
+)
+
+
+def _is_rfc3339_datetime(instance: object) -> bool:
+    if not isinstance(instance, str):
+        return True
+    match = _RFC3339_DATE_TIME.match(instance)
+    if match is None:
+        return False
+    year, month, day, hour, minute, second, sign, off_hour, off_minute = match.groups()
+    month_num = int(month)
+    day_num = int(day)
+    if not 1 <= month_num <= 12:
+        return False
+    if not 1 <= day_num <= calendar.monthrange(int(year), month_num)[1]:
+        return False
+    if not (0 <= int(hour) <= 23 and 0 <= int(minute) <= 59 and 0 <= int(second) <= 59):
+        return False
+    if sign is not None:
+        return 0 <= int(off_hour) <= 23 and 0 <= int(off_minute) <= 59
+    return True
+
+
+def _build_format_checker() -> FormatChecker:
+    checker = FormatChecker(formats=())
+    checker.checkers = dict(Draft202012Validator.FORMAT_CHECKER.checkers)
+    checker.checks("date-time")(_is_rfc3339_datetime)
+    return checker
+
+
+FORMAT_CHECKER = _build_format_checker()
+
 
 class RunVerificationError(ValueError):
     """Raised when a run folder does not satisfy the ``run.json`` contract."""
@@ -91,7 +130,7 @@ def load_schema() -> dict[str, Any]:
 
 def schema_errors(manifest: Any) -> list[str]:
     """Return schema violations of ``manifest`` against the shipped schema (empty if valid)."""
-    validator = Draft202012Validator(_schema())
+    validator = Draft202012Validator(_schema(), format_checker=FORMAT_CHECKER)
     errors = sorted(validator.iter_errors(manifest), key=lambda e: list(e.absolute_path))
     messages = [
         f"schema: {'/'.join(str(p) for p in error.absolute_path) or '<root>'}: {error.message}"

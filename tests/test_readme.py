@@ -37,4 +37,4 @@ def test_readme_documents_provenance_simulator_next_to_robot():
     assert simulator == robot + 1
     for term in ("`name`", "`distribution`", "`version`", "`entry_point`", "`module:attr`"):
         assert term in lines[simulator], term
-    assert "^[a-z][a-z0-9-]*$(?!\\n)" in lines[simulator]
+    assert "^[a-z][a-z0-9\\-]*$(?!\\n)" in lines[simulator]
