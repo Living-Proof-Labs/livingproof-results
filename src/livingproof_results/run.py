@@ -97,9 +97,13 @@ def schema_errors(manifest: Any) -> list[str]:
         f"schema: {'/'.join(str(p) for p in error.absolute_path) or '<root>'}: {error.message}"
         for error in errors
     ]
-    if not messages and isinstance(manifest, dict) and "revision" in manifest:
-        if type(manifest["revision"]) is not int:
-            messages.append("schema: revision: expected a positive integer revision")
+    if (
+        not messages
+        and isinstance(manifest, dict)
+        and "revision" in manifest
+        and type(manifest["revision"]) is not int
+    ):
+        messages.append("schema: revision: expected a positive integer revision")
     return messages
 
 
