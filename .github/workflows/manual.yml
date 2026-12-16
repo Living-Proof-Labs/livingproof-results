@@ -3,10 +3,13 @@ name: Repository manual
 # Called by verify.yml, so the manual builds on every pull request and merge-queue run.
 on:
   workflow_call:
+  pull_request:
+    types: [closed]
 permissions:
   contents: read
 jobs:
   manual:
+    if: github.event.action != 'closed'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
