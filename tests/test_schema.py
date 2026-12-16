@@ -610,6 +610,13 @@ def test_schema_patterns_compile_under_js_u_and_v_and_match_python(node):
             "x-",
             "X-vendor",
         ],
+        "/properties/source/oneOf/1/properties/kind/pattern": name_samples,
+        "/properties/generated_at/pattern": [
+            "2026-12-16T05:00:00Z",
+            "2026-12-16T05:00:00Z\n",
+            "2026-12-16T16:00:00+11:00",
+            "2026-12-16T05:00:00z",
+        ],
     }
     assert {pointer for _, pointer, _ in patterns} == set(samples_by_pointer)
 

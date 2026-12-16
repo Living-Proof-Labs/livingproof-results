@@ -1,0 +1,145 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Living-Proof-Labs/livingproof-results/schema/index.schema.json",
+  "title": "Living Proof results index",
+  "description": "index.json: the run list derived from runs/<id>/run.json, plus an optional descriptor saying who wrote it, from where, and whether the list was cut off at a limit. The index writer always writes the descriptor; an index without it (written before the descriptor existed) stays valid.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "runs"
+  ],
+  "properties": {
+    "runs": {
+      "description": "One summary per listed run, oldest run id first.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/entry"
+      }
+    },
+    "producer": {
+      "description": "The package that wrote this index.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "version"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "source": {
+      "description": "Where the runs were gathered from, or null when the writer was not told.",
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "location"
+          ],
+          "properties": {
+            "kind": {
+              "description": "The kind of store, such as github-actions-artifacts or local.",
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9\\-]*$(?!\\n)"
+            },
+            "location": {
+              "description": "Where in that store, such as owner/repo for a GitHub repository.",
+              "type": "string",
+              "minLength": 1
+            },
+            "ref": {
+              "description": "The branch or other ref the runs came from, when there is one.",
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      ]
+    },
+    "generated_at": {
+      "description": "When the index was written, UTC, ISO 8601 with a Z suffix.",
+      "type": "string",
+      "format": "date-time",
+      "pattern": "Z$(?!\\n)"
+    },
+    "limit": {
+      "description": "The most runs the writer was asked to list, or null for no limit.",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 1
+    },
+    "count": {
+      "description": "How many runs are listed; always the length of runs.",
+      "type": "integer",
+      "minimum": 0
+    },
+    "more_available": {
+      "description": "True only when runs beyond the limit exist and were left out. Always false without a limit.",
+      "type": "boolean"
+    }
+  },
+  "if": {
+    "required": [
+      "more_available"
+    ],
+    "properties": {
+      "more_available": {
+        "const": true
+      }
+    }
+  },
+  "then": {
+    "required": [
+      "limit"
+    ],
+    "properties": {
+      "limit": {
+        "type": "integer"
+      }
+    }
+  },
+  "$defs": {
+    "entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "manifest"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "verdict": {
+          "type": "string"
+        },
+        "trial": {
+          "type": "object"
+        },
+        "started_at": {
+          "type": "string"
+        },
+        "manifest": {
+          "description": "Path of the run's run.json, relative to the results folder.",
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    }
+  }
+}

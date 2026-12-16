@@ -8,7 +8,8 @@
     "Conformance check"
   ],
   "schemas": [
-    "src/livingproof_results/schema/run.schema.json"
+    "src/livingproof_results/schema/run.schema.json",
+    "src/livingproof_results/schema/index.schema.json"
   ],
   "api_modules": [
     "src/livingproof_results/store.py",

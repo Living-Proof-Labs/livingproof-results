@@ -7,16 +7,33 @@ import re
 import shutil
 import tempfile
 import warnings
+from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import UTC, datetime
+from functools import cache
+from importlib.metadata import PackageNotFoundError
+from importlib.metadata import version as distribution_version
+from importlib.resources import files
 from pathlib import Path
 from typing import Any
 
-from livingproof_results.run import RUN_FILE, Run, open_run, read_manifest, verify_run
+from jsonschema import Draft202012Validator
+
+from livingproof_results.run import (
+    FORMAT_CHECKER,
+    RUN_FILE,
+    Run,
+    open_run,
+    read_manifest,
+    verify_run,
+)
 
 RUN_ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
 DEFAULT_PAGE_LIMIT = 20
 MAX_PAGE_LIMIT = 100
 INDEX_SUMMARY_KEYS = ("verdict", "trial", "started_at")
+INDEX_SCHEMA_RESOURCE = ("schema", "index.schema.json")
+PRODUCER_NAME = "livingproof-results"
 
 
 class CorruptRunWarning(UserWarning):
@@ -25,6 +42,17 @@ class CorruptRunWarning(UserWarning):
 
 class StoreUnavailableError(RuntimeError):
     """Raised when the results store or backing storage is temporarily unavailable."""
+
+
+class IndexDescriptorError(ValueError):
+    """Raised before writing when the ``index.json`` descriptor breaks the index schema.
+
+    ``problems`` lists each violation, for example a ``source`` without a ``kind``.
+    """
+
+    def __init__(self, problems: list[str]) -> None:
+        self.problems = problems
+        super().__init__("Invalid index.json descriptor: " + "; ".join(problems))
 
 
 @dataclass(frozen=True)
@@ -251,18 +279,82 @@ def index_entry(store_dir: Path, run_id: str) -> dict[str, Any]:
     return entry
 
 
-def derived_index(store_dir: Path) -> dict[str, Any]:
-    """Return the ``index.json`` object derived from the ``runs/<id>/run.json`` files alone.
+def index_schema_text() -> str:
+    """Return the shipped ``index.schema.json`` text exactly as packaged."""
+    resource = files("livingproof_results")
+    for part in INDEX_SCHEMA_RESOURCE:
+        resource = resource / part
+    return resource.read_text(encoding="utf-8")
+
+
+@cache
+def _index_schema() -> dict[str, Any]:
+    return json.loads(index_schema_text())
+
+
+def load_index_schema() -> dict[str, Any]:
+    """Return a copy of the shipped ``index.json`` JSON Schema."""
+    return json.loads(index_schema_text())
+
+
+def index_schema_errors(index: Any) -> list[str]:
+    """Return violations of ``index`` against the shipped index schema (empty if valid)."""
+    validator = Draft202012Validator(_index_schema(), format_checker=FORMAT_CHECKER)
+    errors = sorted(validator.iter_errors(index), key=lambda e: [str(p) for p in e.absolute_path])
+    return [
+        f"{'/'.join(str(part) for part in error.absolute_path) or '<root>'}: {error.message}"
+        for error in errors
+    ]
+
+
+def _validate_index_limit(limit: int | None) -> int | None:
+    if limit is None:
+        return None
+    if isinstance(limit, bool) or not isinstance(limit, int):
+        raise TypeError(f"limit must be an integer or None, got {limit!r}.")
+    if limit < 1:
+        raise ValueError(f"limit must be at least 1, got {limit}.")
+    return limit
+
+
+def _producer() -> dict[str, str]:
+    try:
+        package_version = distribution_version(PRODUCER_NAME)
+    except PackageNotFoundError:
+        package_version = "0.1.dev0"
+    return {"name": PRODUCER_NAME, "version": package_version}
+
+
+def _utc_now() -> datetime:
+    return datetime.now(UTC)
+
+
+def derived_index(store_dir: Path, *, limit: int | None = None) -> dict[str, Any]:
+    """Return the ``index.json`` run list derived from the ``runs/<id>/run.json`` files alone.
 
     Nothing is written. Runs whose ``run.json`` cannot be read are left out with a
-    :class:`CorruptRunWarning`.
+    :class:`CorruptRunWarning`. With ``limit``, only the newest ``limit`` readable runs
+    (the highest run ids; UUIDv7 ids sort oldest to newest) are listed, oldest first.
     """
-    return _derived_index(store_dir, stacklevel=3)
+    runs, _ = _derived_runs(store_dir, _validate_index_limit(limit), stacklevel=3)
+    return {"runs": runs}
 
 
-def _derived_index(store_dir: Path, *, stacklevel: int) -> dict[str, Any]:
+def _derived_runs(
+    store_dir: Path, limit: int | None, *, stacklevel: int
+) -> tuple[list[dict[str, Any]], bool]:
+    """Return ``(runs, more_available)``.
+
+    With a limit, read the newest runs until ``limit + 1`` are readable, then trim to
+    ``limit``: ``more_available`` is true only when that extra run exists.
+    """
+    run_ids = _all_run_ids(store_dir)
+    if limit is not None:
+        run_ids.reverse()
     entries: list[dict[str, Any]] = []
-    for run_id in _all_run_ids(store_dir):
+    for run_id in run_ids:
+        if limit is not None and len(entries) > limit:
+            break
         try:
             entries.append(index_entry(store_dir, run_id))
         except (OSError, ValueError) as exc:
@@ -271,12 +363,43 @@ def _derived_index(store_dir: Path, *, stacklevel: int) -> dict[str, Any]:
                 CorruptRunWarning,
                 stacklevel=stacklevel,
             )
-    return {"runs": entries}
+    if limit is None:
+        return entries, False
+    more_available = len(entries) > limit
+    kept = entries[:limit]
+    kept.reverse()
+    return kept, more_available
 
 
-def rebuild_index(store_dir: Path) -> Path:
-    """Rebuild derived ``<store_dir>/index.json`` from the ``runs/<id>/run.json`` files alone."""
-    index = _derived_index(store_dir, stacklevel=3)
+def rebuild_index(
+    store_dir: Path,
+    *,
+    limit: int | None = None,
+    source: Mapping[str, str] | None = None,
+) -> Path:
+    """Rebuild derived ``<store_dir>/index.json`` from the ``runs/<id>/run.json`` files alone.
+
+    The index always carries its descriptor: ``producer`` (this package and version),
+    ``source`` (the given ``{"kind", "location", "ref"?}`` mapping, or null when not
+    given), ``generated_at`` (UTC), ``limit`` (or null), ``count`` (runs listed) and
+    ``more_available``. With ``limit`` only the newest ``limit`` runs are listed, and
+    ``more_available`` is true only when an older run was left out: the writer reads
+    ``limit + 1`` runs and trims to ``limit``. Raises :class:`IndexDescriptorError`
+    before writing when ``source`` breaks the index schema, and ``TypeError`` or
+    ``ValueError`` for a ``limit`` that is not an integer of at least 1.
+    """
+    valid_limit = _validate_index_limit(limit)
+    descriptor: dict[str, Any] = {
+        "producer": _producer(),
+        "source": None if source is None else dict(source),
+        "generated_at": _utc_now().astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "limit": valid_limit,
+    }
+    problems = index_schema_errors({**descriptor, "runs": []})
+    if problems:
+        raise IndexDescriptorError(problems)
+    runs, more_available = _derived_runs(store_dir, valid_limit, stacklevel=3)
+    index = {**descriptor, "count": len(runs), "more_available": more_available, "runs": runs}
     target = index_path(store_dir)
     _atomic_write_text(target, json.dumps(index, indent=2) + "\n")
     return target
