@@ -230,3 +230,13 @@ def test_cli_index_rebuild_takes_a_limit(tmp_path):
         results_cli, ["index", "rebuild", "--store", str(results), "--limit", "0"]
     )
     assert refused.exit_code == 2
+
+
+def test_conformance_reads_a_whole_number_float_limit(tmp_path):
+    results = _store_with(tmp_path, 4)
+    store.rebuild_index(results, limit=3)
+    index = _index(results)
+    index["limit"] = 3.0
+    (results / "index.json").write_text(json.dumps(index), encoding="utf-8")
+    assert index_schema_errors(index) == []
+    assert conformance_problems(results) == []

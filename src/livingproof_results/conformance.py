@@ -308,7 +308,9 @@ def _results_problems(root: Path) -> list[str]:
         return problems
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", CorruptRunWarning)
-        runs, more_available = _derived_runs(root, stored.get("limit"), stacklevel=2)
+        # The schema's integer type also admits 3.0; slice with an int.
+        limit = None if stored.get("limit") is None else int(stored["limit"])
+        runs, more_available = _derived_runs(root, limit, stacklevel=2)
     if (
         stored["runs"] != runs
         or stored.get("count", len(runs)) != len(runs)
