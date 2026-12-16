@@ -269,16 +269,28 @@ def index_path_command(store_dir: Path) -> None:
 
 @index_group.command("rebuild")
 @_store_option()
+@click.option(
+    "--limit",
+    type=click.IntRange(min=1),
+    default=None,
+    help="List only the newest LIMIT runs and record whether older runs were left out.",
+)
 @click.option("--json", "as_json", is_flag=True, help="Output result as JSON.")
-def index_rebuild_command(store_dir: Path, as_json: bool) -> None:
+def index_rebuild_command(store_dir: Path, limit: int | None, as_json: bool) -> None:
     """Rebuild index.json from the runs/<id>/run.json files alone."""
     try:
-        target = store.rebuild_index(store_dir)
-        count = len(store.load_index(store_dir, rebuild_if_missing=False)["runs"])
+        target = store.rebuild_index(store_dir, limit=limit)
+        index = store.load_index(store_dir, rebuild_if_missing=False)
     except _ERRORS as exc:
         raise _fail(exc) from exc
     if as_json:
-        click.echo(json.dumps({"index": str(target), "count": count}, indent=2))
+        payload = {
+            "index": str(target),
+            "count": len(index["runs"]),
+            "limit": index["limit"],
+            "more_available": index["more_available"],
+        }
+        click.echo(json.dumps(payload, indent=2))
     else:
         click.echo(str(target))
 

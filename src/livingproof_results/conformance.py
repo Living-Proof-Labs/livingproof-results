@@ -30,7 +30,13 @@ from livingproof_results.run import (
     read_manifest,
     verify_manifest,
 )
-from livingproof_results.store import RUN_ID_PATTERN, CorruptRunWarning, derived_index
+from livingproof_results.store import (
+    RUN_ID_PATTERN,
+    CorruptRunWarning,
+    _derived_runs,
+    derived_index,
+    index_schema_errors,
+)
 
 GOLDEN_RESOURCE = "golden"
 GOLDEN_RUN_ID = "0193a8f0-0000-7000-8000-000000000018"
@@ -296,10 +302,18 @@ def _results_problems(root: Path) -> list[str]:
     except (OSError, ValueError) as exc:
         problems.append(f"{INDEX_FILE} is not valid JSON: {exc}")
         return problems
+    schema_problems = index_schema_errors(stored)
+    if schema_problems:
+        problems.extend(f"{INDEX_FILE}: {problem}" for problem in schema_problems)
+        return problems
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", CorruptRunWarning)
-        expected = derived_index(root)
-    if stored != expected:
+        runs, more_available = _derived_runs(root, stored.get("limit"), stacklevel=2)
+    if (
+        stored["runs"] != runs
+        or stored.get("count", len(runs)) != len(runs)
+        or stored.get("more_available", more_available) != more_available
+    ):
         problems.append(
             f"{INDEX_FILE} does not match the index derived from {RUNS_DIR}/; rebuild it"
         )
@@ -328,7 +342,8 @@ def conformance_problems(folder: Path) -> list[str]:
     ``folder`` is either one run folder (it holds ``run.json``) or a results folder (it
     holds ``runs/`` and ``index.json``). A run folder is checked against the shipped schema,
     every SHA-256 and safe relative paths. A results folder checks every run that way, and
-    also that each run id matches its folder, no run id repeats and ``index.json`` matches
+    also that each run id matches its folder, no run id repeats, ``index.json`` passes the
+    index schema and its runs, count and more_available match
     the index derived from ``runs/``. Every entry under ``runs/`` must be a run folder, but
     other entries at the results folder root are allowed and not checked, so tools such as
     assemble can keep their own files beside ``runs/``.

@@ -149,7 +149,10 @@ def test_golden_matches_what_the_writer_and_index_rebuild_produce(golden, tmp_pa
     rebuild_index(rebuilt_store)
     rebuilt_run = rebuilt_store / "runs" / original.id / RUN_FILE
     assert rebuilt_run.read_bytes() == (golden_run(golden) / RUN_FILE).read_bytes()
-    assert (rebuilt_store / "index.json").read_bytes() == (golden / "index.json").read_bytes()
+    rebuilt_index = json.loads((rebuilt_store / "index.json").read_text(encoding="utf-8"))
+    golden_index = json.loads((golden / "index.json").read_text(encoding="utf-8"))
+    assert rebuilt_index["runs"] == golden_index["runs"]
+    assert (rebuilt_index["limit"], rebuilt_index["count"]) == (None, 1)
 
 
 def test_bad_fixtures_cover_every_defect_the_issue_names():

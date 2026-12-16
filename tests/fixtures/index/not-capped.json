@@ -1,0 +1,35 @@
+{
+  "producer": {
+    "name": "livingproof-results",
+    "version": "4.1.0"
+  },
+  "source": {
+    "kind": "github-actions-artifacts",
+    "location": "Living-Proof-Labs/verification-report-template",
+    "ref": "main"
+  },
+  "generated_at": "2026-12-16T05:00:00Z",
+  "limit": 20,
+  "count": 2,
+  "more_available": false,
+  "runs": [
+    {
+      "id": "0193a8f0-0000-7000-8000-000000000021",
+      "verdict": "PASS",
+      "trial": {
+        "name": "walk-hallway"
+      },
+      "started_at": "2026-12-07T06:21:00Z",
+      "manifest": "runs/0193a8f0-0000-7000-8000-000000000021/run.json"
+    },
+    {
+      "id": "0193a8f0-0000-7000-8000-000000000022",
+      "verdict": "FAIL",
+      "trial": {
+        "name": "walk-hallway"
+      },
+      "started_at": "2026-12-07T06:22:00Z",
+      "manifest": "runs/0193a8f0-0000-7000-8000-000000000022/run.json"
+    }
+  ]
+}
