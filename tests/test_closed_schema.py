@@ -47,6 +47,17 @@ def _with_simulator(manifest: dict) -> None:
     manifest["provenance"]["simulator"] = {"name": "mock"}
 
 
+def _with_installed_packages(manifest: dict) -> None:
+    manifest["provenance"]["installed_packages"] = [
+        {
+            "name": "livingproof-verifier",
+            "version": "20.8.1",
+            "wheel": "livingproof_verifier-20.8.1-py3-none-any.whl",
+            "sha256": "0" * 64,
+        }
+    ]
+
+
 # (prepare, path of the object that gets the unknown key, keyword and path expected)
 CLOSED_OBJECTS = {
     "root": (None, (), ("additionalProperties", ())),
@@ -57,6 +68,11 @@ CLOSED_OBJECTS = {
         _with_simulator,
         ("provenance", "simulator"),
         ("additionalProperties", ("provenance", "simulator")),
+    ),
+    "installed_package": (
+        _with_installed_packages,
+        ("provenance", "installed_packages", 0),
+        ("additionalProperties", ("provenance", "installed_packages", 0)),
     ),
     "evaluator": (None, ("evaluators", 0), ("additionalProperties", ("evaluators", 0))),
     "artifact": (None, ("artifacts", 0), ("additionalProperties", ("artifacts", 0))),

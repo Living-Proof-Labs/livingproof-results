@@ -165,6 +165,41 @@
               "pattern": "^sha256:[0-9a-f]{64}$(?!\\n)"
             }
           }
+        },
+        "installed_packages": {
+          "description": "Optional list of package wheels explicitly installed before the run (for example by livingproof install). Absent when no install step ran.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "version", "wheel", "sha256"],
+            "properties": {
+              "name": {
+                "description": "Normalized Python distribution name.",
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              "version": {
+                "description": "Installed version of that distribution.",
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              "wheel": {
+                "description": "Exact wheel filename that was installed.",
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._+!\\-]*\\.whl$(?!\\n)"
+              },
+              "sha256": {
+                "description": "Lowercase hex SHA-256 digest of the installed wheel bytes.",
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$(?!\\n)"
+              }
+            }
+          }
         }
       }
     },

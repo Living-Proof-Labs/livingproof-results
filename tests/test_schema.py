@@ -561,6 +561,29 @@ def test_schema_patterns_compile_under_js_u_and_v_and_match_python(node):
             "sha256:" + "0123456789abcdef" * 4 + "\n",
             "sha256:abc",
         ],
+        "/properties/provenance/properties/installed_packages/items/properties/name/pattern": (
+            non_blank_samples
+        ),
+        "/properties/provenance/properties/installed_packages/items/properties/version/pattern": (
+            non_blank_samples
+        ),
+        "/properties/provenance/properties/installed_packages/items/properties/wheel/pattern": [
+            "livingproof_verifier-20.8.1-py3-none-any.whl",
+            "torch-2.15.0+cpu-cp312-cp312-manylinux_2_17_x86_64.whl",
+            "foo-1!2.0-py3-none-any.whl",
+            "livingproof_verifier-20.8.1-py3-none-any.whl\n",
+            "../pkg-1.0-py3-none-any.whl",
+            "dir/pkg-1.0-py3-none-any.whl",
+            "dir\\pkg-1.0-py3-none-any.whl",
+            ".whl",
+            "..whl",
+            "pkg-1.0.tar.gz",
+            "pkg 1.0.whl",
+            "",
+        ],
+        "/properties/provenance/properties/installed_packages/items/properties/sha256/pattern": (
+            sha256_samples
+        ),
         "/properties/evaluators/items/properties/title/pattern": non_blank_samples,
         "/properties/evaluators/items/properties/description/pattern": non_blank_samples,
         "/properties/artifacts/items/properties/path/pattern": [
