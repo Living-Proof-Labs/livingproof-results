@@ -58,6 +58,12 @@ def _with_installed_packages(manifest: dict) -> None:
     ]
 
 
+def _with_packages(manifest: dict) -> None:
+    manifest["provenance"]["packages"] = [
+        {"distribution": "livingproof-robot", "version": "4.0.15", "source": "image"}
+    ]
+
+
 # (prepare, path of the object that gets the unknown key, keyword and path expected)
 CLOSED_OBJECTS = {
     "root": (None, (), ("additionalProperties", ())),
@@ -73,6 +79,11 @@ CLOSED_OBJECTS = {
         _with_installed_packages,
         ("provenance", "installed_packages", 0),
         ("additionalProperties", ("provenance", "installed_packages", 0)),
+    ),
+    "package": (
+        _with_packages,
+        ("provenance", "packages", 0),
+        ("additionalProperties", ("provenance", "packages", 0)),
     ),
     "evaluator": (None, ("evaluators", 0), ("additionalProperties", ("evaluators", 0))),
     "artifact": (None, ("artifacts", 0), ("additionalProperties", ("artifacts", 0))),
