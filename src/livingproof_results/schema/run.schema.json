@@ -327,7 +327,8 @@
             "observation",
             "thresholds",
             "stop-record",
-            "video"
+            "video",
+            "review-instructions"
           ]
         },
         {"type": "string", "pattern": "^x-[a-z0-9][a-z0-9\\-]*$(?!\\n)"}

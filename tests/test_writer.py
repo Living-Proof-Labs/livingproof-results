@@ -130,6 +130,33 @@ def test_role_observation_is_exported():
     assert "ROLE_OBSERVATION" in results.__all__
 
 
+def test_role_review_instructions_is_exported_and_recorded(tmp_path):
+    import livingproof_results as results
+
+    assert results.ROLE_REVIEW_INSTRUCTIONS == "review-instructions"
+    assert "ROLE_REVIEW_INSTRUCTIONS" in results.__all__
+    assert results.ROLE_REVIEW_INSTRUCTIONS in results.ROLES
+
+    guide = tmp_path / "review-instructions.md"
+    guide.write_text("# Review instructions\n\nCheck the recording.\n", encoding="utf-8")
+    folder = tmp_path / "run"
+    writer = RunWriter(folder)
+    writer.add_evaluator("reviewer", title="Reviewer", version="1.0.0", verdict="INCONCLUSIVE")
+    artifact = writer.add_file(
+        guide,
+        results.ROLE_REVIEW_INSTRUCTIONS,
+        title="Review instructions",
+        description="How to review this run.",
+        producer="reviewer",
+    )
+    assert artifact.role == "review-instructions"
+    assert artifact.path == "evaluators/reviewer/review-instructions/review-instructions.md"
+    assert artifact.media_type == "text/markdown"
+    writer.finish(trial="t", verdict="PASS", started_at="2026-12-07T06:00:00Z")
+    verified = run.verify_run(folder)
+    assert verified.find(role=results.ROLE_REVIEW_INSTRUCTIONS) == [artifact]
+
+
 def test_add_file_records_an_mcap_observation(tmp_path):
     source = tmp_path / "clip.mcap"
     payload = b"\x89MCAP0\r\nclip"
