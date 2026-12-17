@@ -105,6 +105,16 @@
                 "distribution": {
                   "type": "string",
                   "minLength": 1
+                },
+                "version": {
+                  "description": "Installed version of the distribution that provides the robot.",
+                  "type": "string",
+                  "minLength": 1
+                },
+                "entry_point": {
+                  "description": "The module:attr value of the robot's livingproof.robots entry point.",
+                  "type": "string",
+                  "minLength": 1
                 }
               }
             },
@@ -163,6 +173,32 @@
               "description": "The image digest, when it is known.",
               "type": "string",
               "pattern": "^sha256:[0-9a-f]{64}$(?!\\n)"
+            }
+          }
+        },
+        "packages": {
+          "description": "Optional list of every installed livingproof* distribution the run used, with its version and where it came from. Absent when the writer did not record it.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["distribution", "version", "source"],
+            "properties": {
+              "distribution": {
+                "description": "Python distribution name.",
+                "type": "string",
+                "minLength": 1
+              },
+              "version": {
+                "description": "Installed version of that distribution.",
+                "type": "string",
+                "minLength": 1
+              },
+              "source": {
+                "description": "Where the distribution came from: image (part of the livingproof image) or installed (installed on top of it).",
+                "enum": ["image", "installed"]
+              }
             }
           }
         },
