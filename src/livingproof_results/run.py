@@ -501,13 +501,18 @@ class RunWriter:
         *,
         title: str,
         version: str,
-        verdict: str,
+        verdict: str | None = None,
         description: str | None = None,
         grading: str | None = None,
+        participation: str | None = None,
         result_format: str | None = None,
         reasons: Iterable[str] | None = None,
     ) -> dict[str, Any]:
-        """Record one evaluator's verdict and metadata."""
+        """Record one evaluator's verdict and metadata.
+
+        ``verdict`` may be omitted for an instructional entry. ``participation`` ("grading",
+        "advisory" or "instructional") is written only when given.
+        """
         self._require_open()
         if not isinstance(title, str) or not title.strip():
             raise ValueError("title must be a non-empty string.")
@@ -520,7 +525,10 @@ class RunWriter:
             entry["description"] = description
         if grading is not None:
             entry["grading"] = grading
-        entry["verdict"] = verdict
+        if participation is not None:
+            entry["participation"] = participation
+        if verdict is not None:
+            entry["verdict"] = verdict
         if result_format is not None:
             entry["result_format"] = result_format
         if reasons is not None:
