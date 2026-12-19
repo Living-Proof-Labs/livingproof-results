@@ -545,10 +545,12 @@ class RunWriter:
         provenance: Mapping[str, Any] | None = None,
         scenario: Mapping[str, Any] | None = None,
         world: Mapping[str, Any] | None = None,
+        preconditions: Iterable[Mapping[str, Any]] | None = None,
     ) -> dict[str, Any]:
         """Return the ``run.json`` object for the current state.
 
-        ``scenario`` and ``world`` (each ``{"id", "version", "sha256"}``) are written only when given.
+        ``scenario`` and ``world`` (each ``{"id", "version", "sha256"}``) and ``preconditions``
+        (a list of ``{"name", "met", ...}`` entries) are written only when given.
         """
         trial_obj = {"name": trial} if isinstance(trial, str) else dict(trial)
         manifest: dict[str, Any] = {
@@ -560,6 +562,15 @@ class RunWriter:
             manifest["scenario"] = dict(scenario)
         if world is not None:
             manifest["world"] = dict(world)
+        if preconditions is not None:
+            if isinstance(preconditions, (str, bytes, bytearray, memoryview, Mapping)) or not (
+                isinstance(preconditions, Iterable)
+            ):
+                manifest["preconditions"] = preconditions
+            else:
+                manifest["preconditions"] = [
+                    dict(item) if isinstance(item, Mapping) else item for item in preconditions
+                ]
         manifest.update(
             {
                 "verdict": verdict,
@@ -580,6 +591,7 @@ class RunWriter:
         provenance: Mapping[str, Any] | None = None,
         scenario: Mapping[str, Any] | None = None,
         world: Mapping[str, Any] | None = None,
+        preconditions: Iterable[Mapping[str, Any]] | None = None,
     ) -> Path:
         """Verify the folder and write ``run.json`` last. Returns its path."""
         self._require_open()
@@ -590,6 +602,7 @@ class RunWriter:
             provenance=provenance,
             scenario=scenario,
             world=world,
+            preconditions=preconditions,
         )
         problems = verify_manifest(self.folder, manifest)
         if problems:

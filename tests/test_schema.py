@@ -585,6 +585,8 @@ def test_schema_patterns_compile_under_js_u_and_v_and_match_python(node):
         "/properties/provenance/properties/installed_packages/items/properties/sha256/pattern": (
             sha256_samples
         ),
+        "/properties/preconditions/items/properties/name/pattern": non_blank_samples,
+        "/properties/preconditions/items/properties/detail/pattern": non_blank_samples,
         "/properties/evaluators/items/properties/title/pattern": non_blank_samples,
         "/properties/evaluators/items/properties/description/pattern": non_blank_samples,
         "/properties/artifacts/items/properties/path/pattern": [
