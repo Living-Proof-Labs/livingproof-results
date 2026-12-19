@@ -98,7 +98,7 @@ jobs:
       - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
       - name: Build candidate wheel, source archive, and checksums
         id: package
-        uses: Living-Proof-Labs/pypi-action/.github/actions/package-python@05d96174b42b707b5e91c8b29236ac537de8d587 # v1.3.13
+        uses: Living-Proof-Labs/pypi-action/.github/actions/package-python@723ec09471c7441482bdee2f7c71c99fed4253d0 # v1.3.14
         with:
           version: ${{ needs.release-candidate.outputs.pep440-version }}
           out-dir: dist
@@ -115,7 +115,7 @@ jobs:
     name: system-test (not required)
     needs: [package-candidate]
     if: ${{ !cancelled() && needs.package-candidate.result == 'success' }}
-    uses: Living-Proof-Labs/livingproof/.github/workflows/system-test.yml@8b228bb52c6b4cba2661a7469704c90bc57b3671 # v17.4.1
+    uses: Living-Proof-Labs/livingproof/.github/workflows/system-test.yml@d736516d20eaeef8437b531e0f1060d1807b1a9f # v17.7.0
     permissions:
       contents: read
       actions: read
