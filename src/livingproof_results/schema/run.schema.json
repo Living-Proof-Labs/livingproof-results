@@ -59,6 +59,21 @@
         "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$(?!\\n)"}
       }
     },
+    "preconditions": {
+      "description": "Optional list of pre-trial preconditions checked before running trials, for example when an unmet required precondition makes the run UNSUPPORTED.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "met"],
+        "properties": {
+          "name": {"type": "string", "minLength": 1, "pattern": "\\S"},
+          "met": {"type": "boolean"},
+          "required": {"type": "boolean"},
+          "detail": {"type": "string", "minLength": 1, "pattern": "\\S"}
+        }
+      }
+    },
     "verdict": {"$ref": "#/$defs/verdict"},
     "started_at": {
       "description": "RFC 3339 date-time.",
@@ -277,7 +292,7 @@
           "verdict": {"$ref": "#/$defs/verdict"},
           "result_format": {"type": "string"},
           "reasons": {
-            "description": "Optional reasons explaining an INCONCLUSIVE, FAIL, or NONE verdict.",
+            "description": "Optional reasons explaining an INCONCLUSIVE, FAIL, NONE, or UNSUPPORTED verdict.",
             "type": "array",
             "items": {"type": "string", "minLength": 1}
           }
@@ -337,7 +352,7 @@
     }
   },
   "$defs": {
-    "verdict": {"enum": ["PASS", "FAIL", "INCONCLUSIVE", "NONE"]},
+    "verdict": {"enum": ["PASS", "FAIL", "INCONCLUSIVE", "NONE", "UNSUPPORTED"]},
     "role": {
       "description": "A named role used for placement and filtering only, or an x- prefixed role for anything else.",
       "anyOf": [
