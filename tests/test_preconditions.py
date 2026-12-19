@@ -76,15 +76,22 @@ def test_preconditions_accepts_valid_entries(preconditions: list[dict]):
     "bad",
     [
         "scenario_supported",
+        None,
         {},
         [{"name": "scenario_supported"}],
         [{"met": False}],
         [{"name": "", "met": False}],
         [{"name": "   ", "met": False}],
+        [{"name": None, "met": False}],
         [{"name": "scenario_supported", "met": "false"}],
+        [{"name": "scenario_supported", "met": 1}],
+        [{"name": "scenario_supported", "met": None}],
         [{"name": "scenario_supported", "met": False, "required": "true"}],
+        [{"name": "scenario_supported", "met": False, "required": 0}],
+        [{"name": "scenario_supported", "met": False, "required": None}],
         [{"name": "scenario_supported", "met": False, "detail": ""}],
         [{"name": "scenario_supported", "met": False, "detail": "   "}],
+        [{"name": "scenario_supported", "met": False, "detail": None}],
         [{"name": "scenario_supported", "met": False, "extra": 1}],
         ["not-an-object"],
     ],
@@ -110,13 +117,37 @@ def test_writer_records_unsupported_run_with_preconditions_and_no_evaluators(tmp
         trial="walk-hallway-backward-return-unitree-g1-mujoco",
         verdict="UNSUPPORTED",
         started_at="2026-12-19T20:00:00Z",
-        preconditions=preconditions,
+        preconditions=(item for item in preconditions),
     )
     saved = json.loads(path.read_text(encoding="utf-8"))
     assert saved["verdict"] == "UNSUPPORTED"
     assert saved["evaluators"] == []
     assert saved["preconditions"] == preconditions
     assert verify_run(folder).manifest == saved
+
+
+def test_writer_copies_preconditions_and_accepts_empty_list(tmp_path: Path):
+    folder = tmp_path / "run"
+    entry = {"name": "scenario_supported", "met": False}
+    preconditions = [entry]
+    writer = RunWriter(folder)
+    built = writer.manifest(
+        trial="walk-hallway",
+        verdict="UNSUPPORTED",
+        started_at="2026-12-19T20:00:00Z",
+        preconditions=preconditions,
+    )
+    entry["met"] = True
+    preconditions.append({"name": "extra", "met": True})
+    assert built["preconditions"] == [{"name": "scenario_supported", "met": False}]
+
+    path = writer.finish(
+        trial="walk-hallway",
+        verdict="UNSUPPORTED",
+        started_at="2026-12-19T20:00:00Z",
+        preconditions=[],
+    )
+    assert json.loads(path.read_text(encoding="utf-8"))["preconditions"] == []
 
 
 def test_writer_omits_preconditions_when_not_given(tmp_path: Path):
@@ -127,16 +158,42 @@ def test_writer_omits_preconditions_when_not_given(tmp_path: Path):
     assert "preconditions" not in saved
 
 
-@pytest.mark.parametrize("bad", ["scenario_supported", {"name": "x", "met": False}, 123])
+@pytest.mark.parametrize(
+    "bad",
+    ["scenario_supported", b"ab", bytearray(b"ab"), memoryview(b"ab"), {"name": "x"}, True, 123],
+)
 def test_writer_rejects_non_list_preconditions_cleanly(tmp_path: Path, bad):
-    writer = RunWriter(tmp_path / "run")
-    with pytest.raises(RunVerificationError, match="preconditions"):
+    folder = tmp_path / "run"
+    writer = RunWriter(folder)
+    with pytest.raises(RunVerificationError) as exc_info:
         writer.finish(
             trial="walk-hallway",
             verdict="UNSUPPORTED",
             started_at="2026-12-19T20:00:00Z",
             preconditions=bad,
         )
+    assert any(p.startswith("schema: preconditions:") for p in exc_info.value.problems)
+    assert not (folder / "run.json").exists()
+
+
+def test_store_round_trip_preserves_unsupported_verdict(tmp_path: Path):
+    from livingproof_results import save_run
+    from livingproof_results.store import rebuild_index
+
+    src = tmp_path / "src"
+    writer = RunWriter(src)
+    writer.finish(
+        trial="walk-corner-turn-return",
+        verdict="UNSUPPORTED",
+        started_at="2026-12-19T20:00:00Z",
+        preconditions=[{"name": "scenario_supported", "met": False, "detail": "not declared"}],
+    )
+    store = tmp_path / "store"
+    stored = save_run(store, src)
+    index_path = rebuild_index(store)
+    index = json.loads(index_path.read_text(encoding="utf-8"))
+    assert index["runs"][0]["verdict"] == "UNSUPPORTED"
+    assert verify_run(stored).manifest["verdict"] == "UNSUPPORTED"
 
 
 def test_schema_keeps_preconditions_optional():

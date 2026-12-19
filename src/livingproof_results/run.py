@@ -563,8 +563,8 @@ class RunWriter:
         if world is not None:
             manifest["world"] = dict(world)
         if preconditions is not None:
-            if isinstance(preconditions, (str, bytes, Mapping)) or not isinstance(
-                preconditions, Iterable
+            if isinstance(preconditions, (str, bytes, bytearray, memoryview, Mapping)) or not (
+                isinstance(preconditions, Iterable)
             ):
                 manifest["preconditions"] = preconditions
             else:
