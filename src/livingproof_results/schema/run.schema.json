@@ -18,6 +18,15 @@
       "type": "integer",
       "minimum": 1
     },
+    "automated_verdict": {
+      "description": "Optional original automated overall verdict of the run, recorded on a later revision whose verdict also counts approved grading reviews. Absent on revisions that keep the automated verdict unchanged.",
+      "enum": ["PASS", "FAIL", "INCONCLUSIVE"]
+    },
+    "predecessor_sha256": {
+      "description": "Optional SHA-256 of the run.json bytes of the revision this revision continues. Absent on the first revision.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$(?!\\n)"
+    },
     "extensions": {
       "description": "The one place for experimental, unspecified data. Every other object is closed: an unknown key anywhere else is a schema error.",
       "type": "object"
@@ -244,7 +253,7 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["id", "title", "version", "verdict"],
+        "required": ["id", "title", "version"],
         "properties": {
           "id": {"type": "string", "minLength": 1},
           "title": {
@@ -261,6 +270,10 @@
           },
           "version": {"type": "string", "minLength": 1},
           "grading": {"type": "string"},
+          "participation": {
+            "description": "Optional. How this entry takes part in the overall run verdict: 'grading' (its verdict counts), 'advisory' (recorded, never changes the grade) or 'instructional' (an offer to review, with no verdict). Absent means legacy: entries written by the original run keep their existing meaning, and late entries recorded before this field stay non-grading.",
+            "enum": ["grading", "advisory", "instructional"]
+          },
           "verdict": {"$ref": "#/$defs/verdict"},
           "result_format": {"type": "string"},
           "reasons": {
@@ -268,7 +281,17 @@
             "type": "array",
             "items": {"type": "string", "minLength": 1}
           }
-        }
+        },
+        "allOf": [
+          {
+            "if": {"properties": {"participation": {"const": "instructional"}}, "required": ["participation"]},
+            "then": {"not": {"required": ["verdict"]}}
+          },
+          {
+            "if": {"properties": {"participation": {"const": "grading"}}, "required": ["participation"]},
+            "then": {"required": ["verdict"], "properties": {"verdict": {"enum": ["PASS", "FAIL", "INCONCLUSIVE"]}}}
+          }
+        ]
       }
     },
     "artifacts": {

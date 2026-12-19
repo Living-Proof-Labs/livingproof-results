@@ -543,6 +543,7 @@ def test_schema_patterns_compile_under_js_u_and_v_and_match_python(node):
             "",
         ],
         "/properties/scenario/properties/id/pattern": name_samples,
+        "/properties/predecessor_sha256/pattern": sha256_samples,
         "/properties/scenario/properties/sha256/pattern": sha256_samples,
         "/properties/world/properties/id/pattern": name_samples,
         "/properties/world/properties/sha256/pattern": sha256_samples,
