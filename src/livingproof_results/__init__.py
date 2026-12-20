@@ -21,6 +21,7 @@ from livingproof_results.conformance import (
     make_bad_fixture,
     run_ids,
 )
+from livingproof_results.history import VerifiedLegacyRunError, verify_history_run
 from livingproof_results.run import (
     ROLE_EVALUATOR_OUTPUT,
     ROLE_EVALUATOR_RESULT,
@@ -94,6 +95,7 @@ __all__ = [
     "RunWriter",
     "SnapshotConflictError",
     "StoreUnavailableError",
+    "VerifiedLegacyRunError",
     "__version__",
     "assert_conforms",
     "check_conformance",
@@ -116,5 +118,6 @@ __all__ = [
     "save_run",
     "schema_text",
     "select_latest_snapshot",
+    "verify_history_run",
     "verify_run",
 ]
