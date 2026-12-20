@@ -783,11 +783,13 @@ def open_run(folder: Path) -> Run:
 
 def verify_run(folder: Path) -> Run:
     """Open and verify a run folder; raise :class:`RunVerificationError` on any problem."""
-    folder = Path(folder)
+    return _open_run_for_verification(Path(folder)).verify()
+
+
+def _open_run_for_verification(folder: Path, *, reject_duplicate_keys: bool = False) -> Run:
     try:
-        run = open_run(folder)
+        return Run(folder, _read_manifest(folder, reject_duplicate_keys=reject_duplicate_keys))
     except (json.JSONDecodeError, UnicodeDecodeError) as exc:
         raise RunVerificationError(folder, [f"run.json is not valid JSON: {exc}"]) from exc
     except FileNotFoundError as exc:
         raise RunVerificationError(folder, [str(exc)]) from exc
-    return run.verify()

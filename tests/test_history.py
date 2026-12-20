@@ -54,6 +54,16 @@ def test_current_history_uses_current_reader(tmp_path):
     assert verify_history_run(golden_run(copy_golden(tmp_path / "golden"))).manifest
 
 
+def test_history_rejects_conflicting_duplicate_keys_in_current_manifest(tmp_path):
+    folder = golden_run(copy_golden(tmp_path / "golden"))
+    target = folder / "run.json"
+    duplicate = '{"id": "shadowed", ' + target.read_text(encoding="utf-8").lstrip()[1:]
+    target.write_text(duplicate, encoding="utf-8")
+    assert verify_run(folder).id == folder.name
+    with pytest.raises(RunVerificationError, match="repeats JSON key 'id'"):
+        verify_history_run(folder)
+
+
 def test_verified_legacy_is_unsupported_without_changing_evidence(legacy):
     folder, _ = legacy
     before = {path.name: path.read_bytes() for path in folder.iterdir()}
