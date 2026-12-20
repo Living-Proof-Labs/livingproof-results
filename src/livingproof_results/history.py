@@ -14,10 +14,9 @@ from livingproof_results.run import (
     Run,
     RunVerificationError,
     _listed_files,
-    _read_manifest,
+    _open_run_for_verification,
     resolve_in_folder,
     sha256_file,
-    verify_run,
 )
 
 
@@ -89,14 +88,11 @@ def verify_history_run(folder: Path) -> Run:
     must remain errors. This does not convert, rewrite or store any file.
     """
     folder = Path(folder)
+    run = _open_run_for_verification(folder, reject_duplicate_keys=True)
     try:
-        return verify_run(folder)
-    except RunVerificationError as current_error:
-        try:
-            manifest = _read_manifest(folder, reject_duplicate_keys=True)
-        except (OSError, ValueError):
-            raise current_error from None
-        if not _legacy_validator().is_valid(manifest):
+        return run.verify()
+    except RunVerificationError:
+        if not _legacy_validator().is_valid(run.manifest):
             raise
-        _verify_legacy_inventory(folder, manifest)
-        raise VerifiedLegacyRunError(folder, manifest["id"]) from None
+        _verify_legacy_inventory(folder, run.manifest)
+        raise VerifiedLegacyRunError(folder, run.id) from None
