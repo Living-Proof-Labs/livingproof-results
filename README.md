@@ -108,6 +108,16 @@ bad = make_bad_fixture("tampered-hash", tmp_path / "bad")
 
 A symlink on any listed artifact path, or on any folder above it inside the run, is refused even when it points inside the run, so copying, uploading or serving a listed path never follows a link. Every entry under `runs/` must be a run folder. Other entries at the results folder root are allowed and not checked, so tools such as assemble can keep their own files beside `runs/`.
 
+### Verifying older runs during History discovery
+
+Store adapters can opt into `verify_history_run(folder)`. It returns a current
+verified run, or raises `VerifiedLegacyRunError` when an older Results v3 run
+passes its original closed manifest schema and evidence checks but cannot be
+indexed today. A plain verification error must still stop the load. The older
+manifest reused the same format label, so the label alone is not sufficient.
+This diagnostic does not migrate or save any files; `verify_run` and the store
+APIs continue to require the current schema.
+
 ## Relationships
 
 [Living Proof](https://github.com/Living-Proof-Labs/livingproof) coordinates writes. [Reporter](https://github.com/Living-Proof-Labs/livingproof-reporter) reads results. [GitHub Actions storage](https://github.com/Living-Proof-Labs/livingproof-results-github-actions) is the shipped store adapter on PyPI: it provides `stage`, `list` and `load`, and its `action.yml` runs `stage` followed by `actions/upload-artifact` to store whole run folders using `save_run` and `load_run`.

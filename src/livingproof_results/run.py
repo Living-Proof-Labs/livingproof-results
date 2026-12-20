@@ -743,6 +743,10 @@ class Run:
 
 def read_manifest(folder: Path) -> dict[str, Any]:
     """Load ``<folder>/run.json`` as a JSON object."""
+    return _read_manifest(folder)
+
+
+def _read_manifest(folder: Path, *, reject_duplicate_keys: bool = False) -> dict[str, Any]:
     target = Path(folder) / RUN_FILE
     try:
         mode = target.lstat().st_mode
@@ -753,7 +757,19 @@ def read_manifest(folder: Path) -> dict[str, Any]:
         raise RunVerificationError(
             Path(folder), [f"run.json must be a regular file, it is {kind}."]
         )
-    payload = json.loads(target.read_text(encoding="utf-8"))
+
+    def unique_object(items: list[tuple[str, Any]]) -> dict[str, Any]:
+        result: dict[str, Any] = {}
+        for key, value in items:
+            if key in result:
+                raise RunVerificationError(folder, [f"run.json repeats JSON key {key!r}."])
+            result[key] = value
+        return result
+
+    payload = json.loads(
+        target.read_text(encoding="utf-8"),
+        object_pairs_hook=unique_object if reject_duplicate_keys else None,
+    )
     if not isinstance(payload, dict):
         raise RunVerificationError(Path(folder), ["run.json must be a JSON object."])
     return payload
