@@ -49,7 +49,7 @@ jobs:
         run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
       - name: Build tagged wheel, source archive, and checksums
         id: package
-        uses: Living-Proof-Labs/pypi-action/.github/actions/package-python@a7fd1651c6877fa8d08210cbd6ac92c393e33088 # v1.3.16
+        uses: Living-Proof-Labs/pypi-action/.github/actions/package-python@6fe21cb4a5387c9083b8188104621afc1f9952d1 # v1.3.17
         with:
           out-dir: dist
           smoke-import: livingproof_results
@@ -114,7 +114,7 @@ jobs:
       group: queue-pypi-${{ needs.release.outputs.git-tag }}
       cancel-in-progress: false
     steps:
-      - uses: Living-Proof-Labs/pypi-action/.github/actions/dispatch-pypi@a7fd1651c6877fa8d08210cbd6ac92c393e33088 # v1.3.16
+      - uses: Living-Proof-Labs/pypi-action/.github/actions/dispatch-pypi@6fe21cb4a5387c9083b8188104621afc1f9952d1 # v1.3.17
         with:
           tag: ${{ needs.release.outputs.git-tag }}
           source-sha: ${{ needs.release.outputs.commit }}
