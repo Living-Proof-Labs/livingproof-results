@@ -157,6 +157,42 @@ def test_role_review_instructions_is_exported_and_recorded(tmp_path):
     assert verified.find(role=results.ROLE_REVIEW_INSTRUCTIONS) == [artifact]
 
 
+def test_role_live_record_is_exported_and_recorded(tmp_path):
+    import livingproof_results as results
+
+    assert results.ROLE_LIVE_RECORD == "live-record"
+    assert "ROLE_LIVE_RECORD" in results.__all__
+    assert results.ROLE_LIVE_RECORD in results.ROLES
+
+    live_record = tmp_path / "live.json"
+    live_record.write_text(
+        json.dumps(
+            {
+                "protocol": "livingproof-evaluator-live/1",
+                "end_on_settled": True,
+                "delivered_ticks": 10,
+                "stop_event": None,
+                "evaluators": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+    folder = tmp_path / "run"
+    writer = RunWriter(folder)
+    artifact = writer.add_file(
+        live_record,
+        results.ROLE_LIVE_RECORD,
+        title="Live evaluator record",
+        description="Live evaluator stream trace and live-vs-replay comparison.",
+    )
+    assert artifact.role == "live-record"
+    assert artifact.path == "live-record/live.json"
+    assert artifact.media_type == "application/json"
+    writer.finish(trial="t", verdict="PASS", started_at="2026-12-07T06:00:00Z")
+    verified = run.verify_run(folder)
+    assert verified.find(role=results.ROLE_LIVE_RECORD) == [artifact]
+
+
 def test_add_file_records_an_mcap_observation(tmp_path):
     source = tmp_path / "clip.mcap"
     payload = b"\x89MCAP0\r\nclip"
