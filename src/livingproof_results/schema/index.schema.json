@@ -88,7 +88,7 @@
       "minimum": 0
     },
     "more_available": {
-      "description": "True only when runs beyond the limit exist and were left out. Always false without a limit.",
+      "description": "True only when runs beyond the limit exist and were left out (whether or not an extra older run is stored in runs/). Always false without a limit.",
       "type": "boolean"
     }
   },
