@@ -2,6 +2,7 @@
 """CLI entry point for livingproof-results."""
 
 import json
+import shlex
 from pathlib import Path
 from typing import Any
 
@@ -275,11 +276,31 @@ def index_path_command(store_dir: Path) -> None:
     default=None,
     help="List only the newest LIMIT runs and record whether older runs were left out.",
 )
+@click.option(
+    "--more-available",
+    is_flag=True,
+    help=(
+        "Record more_available: true when older runs exist beyond --limit without storing an "
+        "extra run (requires --limit and at least LIMIT readable runs)."
+    ),
+)
 @click.option("--json", "as_json", is_flag=True, help="Output result as JSON.")
-def index_rebuild_command(store_dir: Path, limit: int | None, as_json: bool) -> None:
+def index_rebuild_command(
+    store_dir: Path, limit: int | None, more_available: bool, as_json: bool
+) -> None:
     """Rebuild index.json from the runs/<id>/run.json files alone."""
+    if more_available and limit is None:
+        quoted = shlex.quote(str(store_dir))
+        raise click.UsageError(
+            "--more-available requires --limit. Example: "
+            f"livingproof-results index rebuild --store {quoted} --limit 20 --more-available"
+        )
     try:
-        target = store.rebuild_index(store_dir, limit=limit)
+        target = store.rebuild_index(
+            store_dir,
+            limit=limit,
+            more_available=True if more_available else None,
+        )
         index = store.load_index(store_dir, rebuild_if_missing=False)
     except _ERRORS as exc:
         raise _fail(exc) from exc

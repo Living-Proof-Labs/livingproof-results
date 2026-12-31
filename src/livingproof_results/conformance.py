@@ -311,11 +311,11 @@ def _results_problems(root: Path) -> list[str]:
         # The schema's integer type also admits 3.0; slice with an int.
         limit = None if stored.get("limit") is None else int(stored["limit"])
         runs, more_available = _derived_runs(root, limit, stacklevel=2)
-    if (
-        stored["runs"] != runs
-        or stored.get("count", len(runs)) != len(runs)
-        or stored.get("more_available", more_available) != more_available
-    ):
+    stored_more = stored.get("more_available", more_available)
+    more_matches = stored_more == more_available or (
+        limit is not None and stored_more is True and len(runs) == limit
+    )
+    if stored["runs"] != runs or stored.get("count", len(runs)) != len(runs) or not more_matches:
         problems.append(
             f"{INDEX_FILE} does not match the index derived from {RUNS_DIR}/; rebuild it"
         )
@@ -345,10 +345,12 @@ def conformance_problems(folder: Path) -> list[str]:
     holds ``runs/`` and ``index.json``). A run folder is checked against the shipped schema,
     every SHA-256 and safe relative paths. A results folder checks every run that way, and
     also that each run id matches its folder, no run id repeats, ``index.json`` passes the
-    index schema and its runs, count and more_available match
-    the index derived from ``runs/``. Every entry under ``runs/`` must be a run folder, but
-    other entries at the results folder root are allowed and not checked, so tools such as
-    assemble can keep their own files beside ``runs/``.
+    index schema and its runs and count match the index derived from ``runs/``.
+    ``more_available`` must match the derived flag, except that a capped index with an
+    integer ``limit`` and ``limit`` readable runs may record ``more_available: true``
+    without storing an extra unlisted run folder. Every entry under ``runs/`` must be a
+    run folder, but other entries at the results folder root are allowed and not checked,
+    so tools such as assemble can keep their own files beside ``runs/``.
     """
     folder = Path(folder)
     if not folder.is_dir():

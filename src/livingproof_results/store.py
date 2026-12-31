@@ -371,11 +371,18 @@ def _derived_runs(
     return kept, more_available
 
 
+def _validate_more_available(more_available: bool | None) -> bool | None:
+    if more_available is None or isinstance(more_available, bool):
+        return more_available
+    raise TypeError(f"more_available must be a boolean or None, got {more_available!r}.")
+
+
 def rebuild_index(
     store_dir: Path,
     *,
     limit: int | None = None,
     source: Mapping[str, str] | None = None,
+    more_available: bool | None = None,
 ) -> Path:
     """Rebuild derived ``<store_dir>/index.json`` from the ``runs/<id>/run.json`` files alone.
 
@@ -383,23 +390,67 @@ def rebuild_index(
     ``source`` (the given ``{"kind", "location", "ref"?}`` mapping, or null when not
     given), ``generated_at`` (UTC), ``limit`` (or null), ``count`` (runs listed) and
     ``more_available``. With ``limit`` only the newest ``limit`` runs are listed, and
-    ``more_available`` is true only when an older run was left out: the writer reads
-    ``limit + 1`` runs and trims to ``limit``. Raises :class:`IndexDescriptorError`
-    before writing when ``source`` breaks the index schema, and ``TypeError`` or
-    ``ValueError`` for a ``limit`` that is not an integer of at least 1.
+    the writer reads ``limit + 1`` runs and trims to ``limit``. When ``more_available``
+    is ``None`` (the default), it is derived from whether an extra older run is stored
+    past ``limit``. Pass ``more_available=True`` to record that older runs exist beyond
+    ``limit`` without keeping an unlisted older run in ``runs/`` (requires an integer
+    ``limit`` and at least ``limit`` readable runs). Pass ``more_available=False`` only
+    when no extra older run is stored past ``limit``. Raises :class:`IndexDescriptorError`
+    before writing when ``source`` or ``more_available`` breaks the index contract, and
+    ``TypeError`` or ``ValueError`` for an invalid ``limit`` or non-boolean
+    ``more_available``.
     """
     valid_limit = _validate_index_limit(limit)
+    valid_more = _validate_more_available(more_available)
+    if valid_more is True and valid_limit is None:
+        raise IndexDescriptorError(
+            ["more_available cannot be true without an integer limit; pass limit=<int> >= 1"]
+        )
     descriptor: dict[str, Any] = {
         "producer": _producer(),
         "source": None if source is None else dict(source),
         "generated_at": _utc_now().astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "limit": valid_limit,
     }
-    problems = index_schema_errors({**descriptor, "runs": []})
+    probe = {**descriptor, "runs": []}
+    if valid_more is not None:
+        probe["more_available"] = valid_more
+    problems = index_schema_errors(probe)
     if problems:
         raise IndexDescriptorError(problems)
-    runs, more_available = _derived_runs(store_dir, valid_limit, stacklevel=3)
-    index = {**descriptor, "count": len(runs), "more_available": more_available, "runs": runs}
+    runs, derived_more = _derived_runs(store_dir, valid_limit, stacklevel=3)
+    if valid_more is None:
+        effective_more = derived_more
+    elif valid_more:
+        assert valid_limit is not None
+        if len(runs) < valid_limit:
+            noun = "run" if len(runs) == 1 else "runs"
+            hint = (
+                "omit more_available"
+                if not runs
+                else f"omit more_available or lower limit to {len(runs)}"
+            )
+            raise IndexDescriptorError(
+                [
+                    (
+                        f"more_available cannot be true when only {len(runs)} readable {noun} "
+                        f"exist for limit {valid_limit}; {hint}"
+                    )
+                ]
+            )
+        effective_more = True
+    else:
+        if derived_more:
+            raise IndexDescriptorError(
+                [
+                    (
+                        f"more_available cannot be false when runs beyond limit {valid_limit} "
+                        "are stored in runs/"
+                    )
+                ]
+            )
+        effective_more = False
+    index = {**descriptor, "count": len(runs), "more_available": effective_more, "runs": runs}
     target = index_path(store_dir)
     _atomic_write_text(target, json.dumps(index, indent=2) + "\n")
     return target
