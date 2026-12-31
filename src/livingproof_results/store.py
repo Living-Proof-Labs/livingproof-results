@@ -394,7 +394,7 @@ def rebuild_index(
     is ``None`` (the default), it is derived from whether an extra older run is stored
     past ``limit``. Pass ``more_available=True`` to record that older runs exist beyond
     ``limit`` without keeping an unlisted older run in ``runs/`` (requires an integer
-    ``limit`` and exactly ``limit`` readable runs). Pass ``more_available=False`` only
+    ``limit`` and at least ``limit`` readable runs). Pass ``more_available=False`` only
     when no extra older run is stored past ``limit``. Raises :class:`IndexDescriptorError`
     before writing when ``source`` or ``more_available`` breaks the index contract, and
     ``TypeError`` or ``ValueError`` for an invalid ``limit`` or non-boolean
@@ -402,6 +402,10 @@ def rebuild_index(
     """
     valid_limit = _validate_index_limit(limit)
     valid_more = _validate_more_available(more_available)
+    if valid_more is True and valid_limit is None:
+        raise IndexDescriptorError(
+            ["more_available cannot be true without an integer limit; pass limit=<int> >= 1"]
+        )
     descriptor: dict[str, Any] = {
         "producer": _producer(),
         "source": None if source is None else dict(source),
@@ -418,12 +422,19 @@ def rebuild_index(
     if valid_more is None:
         effective_more = derived_more
     elif valid_more:
+        assert valid_limit is not None
         if len(runs) < valid_limit:
+            noun = "run" if len(runs) == 1 else "runs"
+            hint = (
+                "omit more_available"
+                if not runs
+                else f"omit more_available or lower limit to {len(runs)}"
+            )
             raise IndexDescriptorError(
                 [
                     (
-                        f"more_available cannot be true when only {len(runs)} readable run(s) "
-                        f"exist for limit {valid_limit}"
+                        f"more_available cannot be true when only {len(runs)} readable {noun} "
+                        f"exist for limit {valid_limit}; {hint}"
                     )
                 ]
             )

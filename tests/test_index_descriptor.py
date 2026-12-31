@@ -324,9 +324,69 @@ def test_conformance_refuses_tampered_runs_or_count_with_more_available_true(tmp
     assert conformance_problems(results) != []
 
     bad_runs = _index(results)
-    bad_runs["runs"].pop(0)
+    bad_runs["runs"][0]["verdict"] = "FAIL"
     (results / "index.json").write_text(json.dumps(bad_runs), encoding="utf-8")
     assert conformance_problems(results) != []
+
+
+def test_schema_refuses_more_available_true_when_limit_is_omitted():
+    index = json.loads((INDEX_FIXTURES / "capped.json").read_text(encoding="utf-8"))
+    del index["limit"]
+    assert index_schema_errors(index) != []
+
+
+def test_more_available_false_without_limit_or_below_limit(tmp_path):
+    empty = tmp_path / "empty"
+    store.init_store(empty)
+    store.rebuild_index(empty, more_available=False)
+    assert (_index(empty)["limit"], _index(empty)["more_available"]) == (None, False)
+    assert conformance_problems(empty) == []
+
+    results = _store_with(tmp_path, 2)
+    store.rebuild_index(results, more_available=False)
+    assert (_index(results)["limit"], _index(results)["more_available"]) == (None, False)
+    assert conformance_problems(results) == []
+
+    store.rebuild_index(results, limit=3, more_available=False)
+    assert (_index(results)["limit"], _index(results)["more_available"]) == (3, False)
+    assert conformance_problems(results) == []
+
+
+def test_corrupt_run_with_explicit_more_available(tmp_path):
+    results = _store_with(tmp_path, 3)
+    (results / "runs" / _run_id(3) / RUN_FILE).write_text("{not json", encoding="utf-8")
+    before = (results / "index.json").read_bytes()
+    with pytest.warns(store.CorruptRunWarning), pytest.raises(store.IndexDescriptorError):
+        store.rebuild_index(results, limit=3, more_available=True)
+    assert (results / "index.json").read_bytes() == before
+
+    # With 3 folders (1 corrupt, 2 readable) and limit=2, derived_more is False.
+    with pytest.warns(store.CorruptRunWarning):
+        store.rebuild_index(results, limit=2, more_available=False)
+    assert (_index(results)["count"], _index(results)["more_available"]) == (2, False)
+
+    # Conformance rejects more_available: true when corrupt run drops readable count below limit.
+    bad = _index(results)
+    bad["limit"] = 3
+    bad["more_available"] = True
+    (results / "index.json").write_text(json.dumps(bad), encoding="utf-8")
+    assert conformance_problems(results) != []
+
+
+def test_rebuild_refuses_inconsistent_more_available_when_index_missing(tmp_path):
+    results = tmp_path / "results"
+    (results / "runs").mkdir(parents=True)
+    store.save_run(results, build_run(tmp_path, name="r1", run_id=_run_id(1)))
+    (results / "index.json").unlink()
+    with pytest.raises(store.IndexDescriptorError) as caught:
+        store.rebuild_index(results, more_available=True)
+    assert "more_available cannot be true without an integer limit" in str(caught.value)
+    assert not (results / "index.json").exists()
+
+    with pytest.raises(store.IndexDescriptorError) as caught_under:
+        store.rebuild_index(results, limit=2, more_available=True)
+    assert "omit more_available or lower limit to 1" in str(caught_under.value)
+    assert not (results / "index.json").exists()
 
 
 def test_cli_index_rebuild_more_available(tmp_path):
@@ -342,11 +402,14 @@ def test_cli_index_rebuild_more_available(tmp_path):
     assert (payload["count"], payload["limit"], payload["more_available"]) == (2, 2, True)
     assert conformance_problems(results) == []
 
+    spaced = tmp_path / "my results"
+    spaced.mkdir()
     no_limit = runner.invoke(
-        results_cli, ["index", "rebuild", "--store", str(results), "--more-available"]
+        results_cli, ["index", "rebuild", "--store", str(spaced), "--more-available"]
     )
     assert no_limit.exit_code == 2
     assert "--more-available requires --limit" in no_limit.output
+    assert f"'{spaced}'" in no_limit.output
 
     under_limit = runner.invoke(
         results_cli,
@@ -354,3 +417,18 @@ def test_cli_index_rebuild_more_available(tmp_path):
     )
     assert under_limit.exit_code == 1
     assert "more_available cannot be true" in under_limit.output
+
+    store.save_run(results, build_run(tmp_path, name="r3", run_id=_run_id(3)))
+    over_limit = runner.invoke(
+        results_cli,
+        ["index", "rebuild", "--store", str(results), "--limit", "2", "--more-available", "--json"],
+        catch_exceptions=False,
+    )
+    assert over_limit.exit_code == 0
+    over_payload = json.loads(over_limit.output)
+    assert (over_payload["count"], over_payload["limit"], over_payload["more_available"]) == (
+        2,
+        2,
+        True,
+    )
+    assert conformance_problems(results) == []
