@@ -128,6 +128,8 @@ jobs:
       artifact-prefix: results-candidate
   scenario-junit-demo:
     name: Scenario JUnit demo (not required)
+    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+    continue-on-error: true
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -149,9 +151,9 @@ jobs:
           task setup
           mkdir -p artifacts/scenario-junit-demo
           uv run --locked --no-sync --no-python-downloads python tools/demo_scenario_junit.py --out-dir artifacts/scenario-junit-demo/input > artifacts/scenario-junit-demo/paths.json
-          PASS_RUN="$(jq -r '.pass_run' artifacts/scenario-junit-demo/paths.json)"
-          FAIL_RUN="$(jq -r '.fail_run' artifacts/scenario-junit-demo/paths.json)"
-          PLANNED="$(jq -r '.planned' artifacts/scenario-junit-demo/paths.json)"
+          PASS_RUN="$(uv run --locked --no-sync --no-python-downloads python -c "import json; print(json.load(open('artifacts/scenario-junit-demo/paths.json'))['pass_run'])")"
+          FAIL_RUN="$(uv run --locked --no-sync --no-python-downloads python -c "import json; print(json.load(open('artifacts/scenario-junit-demo/paths.json'))['fail_run'])")"
+          PLANNED="$(uv run --locked --no-sync --no-python-downloads python -c "import json; print(json.load(open('artifacts/scenario-junit-demo/paths.json'))['planned'])")"
           uv run --locked --no-sync --no-python-downloads livingproof-results junit \
             --run "$PASS_RUN" \
             --run "$FAIL_RUN" \
@@ -181,16 +183,20 @@ jobs:
       - name: Summarize scenario JUnit demo
         if: ${{ !cancelled() && hashFiles('artifacts/scenario-junit-demo/summary.json') != '' }}
         run: |
-          {
-            echo "### Scenario JUnit demo (synthetic fixture data, non-blocking)"
-            echo "Passed: $(jq -r '.passed' artifacts/scenario-junit-demo/summary.json)"
-            echo "Failures: $(jq -r '.failures' artifacts/scenario-junit-demo/summary.json)"
-            echo "Errors (infrastructure): $(jq -r '.errors' artifacts/scenario-junit-demo/summary.json)"
-            echo "Skipped: $(jq -r '.skipped' artifacts/scenario-junit-demo/summary.json)"
-            echo "Duration: $(jq -r '.time_s' artifacts/scenario-junit-demo/summary.json)s"
-            echo "Check: ${{ steps.scenario_report.outputs.url }}"
-            echo "Synthetic demo includes 1 golden PASS, 1 synthetic FAIL, and 1 missing planned trial (infrastructure error)."
-          } >> "$GITHUB_STEP_SUMMARY"
+          uv run --locked --no-sync --no-python-downloads python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          data = json.load(open("artifacts/scenario-junit-demo/summary.json"))
+          print("### Scenario JUnit demo (synthetic fixture data, non-blocking)")
+          print(f"Passed: {data['passed']}")
+          print(f"Failures: {data['failures']}")
+          print(f"Errors (infrastructure): {data['errors']}")
+          print(f"Skipped: {data['skipped']}")
+          print(f"Duration: {data['time_s']}s")
+          PY
+          if [ "${{ steps.scenario_report.outcome }}" != "skipped" ]; then
+            echo "Check: ${{ steps.scenario_report.outputs.url }}" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "Synthetic demo includes 1 golden PASS, 1 synthetic FAIL, and 1 missing planned trial (infrastructure error)." >> "$GITHUB_STEP_SUMMARY"
   verification-gate:
     name: Repository verification gate
     if: always()

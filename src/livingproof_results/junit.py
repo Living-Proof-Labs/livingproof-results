@@ -9,13 +9,14 @@ verification failures to JUnit XML without regrading or modifying saved evidence
 from __future__ import annotations
 
 import json
+import os
 import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, urlsplit, urlunsplit
 from xml.etree import ElementTree as ET
 
 from livingproof_results.run import (
@@ -32,13 +33,15 @@ MAX_MESSAGE_CHARS = 500
 MAX_DETAIL_CHARS = 2000
 MAX_REASONS = 10
 MAX_PROPERTY_VALUE_CHARS = 256
+MAX_URL_CHARS = 2048
 MAX_STOP_RECORD_BYTES = 65_536
 
 # Characters prohibited in XML 1.0 (keeping tab \x09, LF \x0a, and CR \x0d).
 _INVALID_XML_CHARS = re.compile(
     r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufdd0-\ufdef\ufffe\uffff]"
 )
-_ANSI_ESCAPE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
+_ANSI_OSC_ESCAPE = re.compile(r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
+_ANSI_CSI_ESCAPE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 _UUIDV7_PATTERN = re.compile(
     r"^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
 )
@@ -62,7 +65,8 @@ _STORE_RUNS_DIR = "runs"
 def _sanitize_text(value: object, *, max_chars: int = MAX_DETAIL_CHARS) -> str:
     """Strip ANSI escapes and invalid XML 1.0 characters and bound text length."""
     text = str(value)
-    text = _ANSI_ESCAPE.sub("", text)
+    text = _ANSI_OSC_ESCAPE.sub("", text)
+    text = _ANSI_CSI_ESCAPE.sub("", text)
     text = _INVALID_XML_CHARS.sub("", text)
     text = text.strip()
     if len(text) > max_chars:
@@ -82,11 +86,15 @@ def _validate_http_url(url: str, *, field_name: str = "report_url") -> str:
     if not isinstance(url, str) or not url.strip():
         raise ValueError(f"{field_name} must be a non-empty http:// or https:// URL.")
     cleaned = url.strip()
+    if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in cleaned):
+        raise ValueError(f"{field_name} must not contain control characters.")
+    if len(cleaned) > MAX_URL_CHARS:
+        raise ValueError(f"{field_name} exceeds maximum length of {MAX_URL_CHARS} characters.")
     parsed = urlsplit(cleaned)
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
         raise ValueError(f"{field_name} must be an http:// or https:// URL, got {url!r}.")
-    if any(ch in cleaned for ch in ("\r", "\n", "\x00")):
-        raise ValueError(f"{field_name} must not contain control characters.")
+    if parsed.username or parsed.password:
+        raise ValueError(f"{field_name} must not include embedded credentials.")
     return cleaned
 
 
@@ -103,10 +111,12 @@ def _run_report_url(base_url: str | None, run_id: str | None) -> str | None:
     if base_url is None or not run_id:
         return None
     validated = _validate_http_url(base_url, field_name="report_base_url")
+    parsed = urlsplit(validated)
+    path = parsed.path
+    if not path.endswith(".html") and not path.endswith("/"):
+        path = f"{path}/"
     encoded = quote(run_id, safe="")
-    if validated.endswith(".html"):
-        return f"{validated}#run={encoded}"
-    return f"{validated.rstrip('/')}/#run={encoded}"
+    return urlunsplit((parsed.scheme, parsed.netloc, path, parsed.query, f"run={encoded}"))
 
 
 def _non_blank_str(value: object, field_name: str) -> str:
@@ -284,10 +294,20 @@ def load_planned_trials(path: Path) -> list[PlannedTrial]:
 def collect_run_folders(runs_dir: Path) -> list[Path]:
     """Return sorted immediate child directories of ``runs_dir`` without reading ``index.json``."""
     root = Path(runs_dir)
+    if root.is_symlink():
+        raise ValueError(
+            f"Runs directory must not be a symlink: {root}. "
+            "Pass the real runs/ directory with --runs-dir."
+        )
     if not root.is_dir():
         raise FileNotFoundError(
             f"Runs directory does not exist: {root}. "
             "Pass an existing runs/ directory with --runs-dir or individual folders with --run."
+        )
+    if _is_store_root(root):
+        raise ValueError(
+            f"{root} looks like a results store root rather than a runs/ directory. "
+            f"Pass {root / _STORE_RUNS_DIR} with --runs-dir or individual folders with --run."
         )
     return sorted(entry for entry in root.iterdir() if entry.is_dir() or entry.is_symlink())
 
@@ -346,11 +366,8 @@ def _identity_for(
     variant: str | None,
     replicate: str | None,
 ) -> tuple[str, str]:
-    classname = (
-        f"livingproof.{_sanitize_text(scenario, max_chars=120)}"
-        if scenario
-        else "livingproof.trial"
-    )
+    sanitized_scenario = _sanitize_text(scenario, max_chars=120) if scenario else ""
+    classname = f"livingproof.{sanitized_scenario}" if sanitized_scenario else "livingproof.trial"
     if execution_mode is None and simulator is not None:
         execution_mode = "simulation"
     attrs: list[str] = []
@@ -364,12 +381,26 @@ def _identity_for(
         attrs.append(f"simulator={_sanitize_text(simulator, max_chars=64)}")
     if variant:
         attrs.append(f"variant={_sanitize_text(variant, max_chars=64)}")
-    label = _sanitize_text(variant or trial_name or scenario or "unknown", max_chars=120)
+    label = ""
+    for candidate in (variant, trial_name, scenario):
+        if candidate is not None:
+            cleaned = _sanitize_text(candidate, max_chars=120)
+            if cleaned:
+                label = cleaned
+                break
+    if not label:
+        label = "unknown"
     if attrs:
         name = f"{label} [{' '.join(attrs)}]"
     else:
         name = label
     return classname, name
+
+
+def _read_bounded_utf8_nofollow(path: Path, limit: int) -> bytes:
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    with os.fdopen(os.open(path, flags), "rb") as handle:
+        return handle.read(limit + 1)
 
 
 def _read_stop_record(run: Run) -> tuple[str, str] | None:
@@ -380,18 +411,24 @@ def _read_stop_record(run: Run) -> tuple[str, str] | None:
     artifact = stops[0]
     try:
         target = run.path(artifact)
-        actual_size = target.lstat().st_size
-        if max(artifact.size_bytes, actual_size) > MAX_STOP_RECORD_BYTES:
+        if artifact.size_bytes > MAX_STOP_RECORD_BYTES:
             return (
                 "Execution error recorded (stop record exceeded size limit).",
                 (
-                    f"stop-record artifact {artifact.path!r} is "
-                    f"{max(artifact.size_bytes, actual_size)} bytes "
+                    f"stop-record artifact {artifact.path!r} is {artifact.size_bytes} bytes "
                     f"(limit {MAX_STOP_RECORD_BYTES}); omitted from JUnit output."
                 ),
             )
-        raw = target.read_text(encoding="utf-8")
-        payload = json.loads(raw)
+        raw_bytes = _read_bounded_utf8_nofollow(target, MAX_STOP_RECORD_BYTES)
+        if len(raw_bytes) > MAX_STOP_RECORD_BYTES:
+            return (
+                "Execution error recorded (stop record exceeded size limit).",
+                (
+                    f"stop-record artifact {artifact.path!r} exceeded "
+                    f"{MAX_STOP_RECORD_BYTES} bytes; omitted from JUnit output."
+                ),
+            )
+        payload = json.loads(raw_bytes.decode("utf-8"))
     except (OSError, ValueError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         return (
             "Execution error recorded (stop record could not be parsed).",
@@ -409,6 +446,8 @@ def _read_stop_record(run: Run) -> tuple[str, str] | None:
     else:
         message = _one_line(f"Trial stopped with outcome {outcome}.")
     parts = [f"outcome: {_one_line(outcome, max_chars=64)}"]
+    if len(stops) > 1:
+        parts.append(f"stop_records: {len(stops)} (showing first)")
     if isinstance(payload.get("planned_steps"), int) and not isinstance(
         payload.get("planned_steps"), bool
     ):
@@ -448,7 +487,7 @@ def _evaluator_reasons(
         ev_verdict = entry.get("verdict")
         if revised and ev_verdict != target_verdict:
             continue
-        if not revised and ev_verdict not in (None, target_verdict) and target_verdict == "FAIL":
+        if not revised and ev_verdict not in (None, target_verdict):
             continue
         reasons = entry.get("reasons") or []
         if not isinstance(reasons, list):
@@ -480,10 +519,16 @@ def _precondition_reasons(manifest: Mapping[str, Any]) -> list[str]:
     return collected
 
 
-def _add_prop(props: list[tuple[str, str]], name: str, value: object) -> None:
+def _add_prop(
+    props: list[tuple[str, str]],
+    name: str,
+    value: object,
+    *,
+    max_chars: int = MAX_PROPERTY_VALUE_CHARS,
+) -> None:
     if value is None:
         return
-    cleaned = _sanitize_text(value, max_chars=MAX_PROPERTY_VALUE_CHARS)
+    cleaned = _sanitize_text(value, max_chars=max_chars)
     if cleaned:
         props.append((name, cleaned))
 
@@ -536,8 +581,8 @@ def _properties_for_run(
     _add_prop(props, "started_at", manifest.get("started_at"))
     _add_prop(props, "completed_at", provenance.get("completed_at"))
     ci_url = _safe_http_url(provenance.get("ci_run_url"))
-    _add_prop(props, "ci_run_url", ci_url)
-    _add_prop(props, "report_url", report_url)
+    _add_prop(props, "ci_run_url", ci_url, max_chars=MAX_URL_CHARS)
+    _add_prop(props, "report_url", report_url, max_chars=MAX_URL_CHARS)
     return tuple(props)
 
 
@@ -570,12 +615,17 @@ def _folder_label(folder: Path) -> str:
 
 
 def _is_store_root(folder: Path) -> bool:
-    return (
-        folder.is_dir()
-        and not (folder / RUN_FILE).exists()
-        and (folder / _STORE_RUNS_DIR).is_dir()
-        and (folder / "index.json").is_file()
-    )
+    if not folder.is_dir() or (folder / RUN_FILE).exists():
+        return False
+    runs_dir = folder / _STORE_RUNS_DIR
+    if not runs_dir.is_dir():
+        return False
+    if (folder / "index.json").is_file():
+        return True
+    try:
+        return any((child / RUN_FILE).exists() for child in runs_dir.iterdir() if child.is_dir())
+    except OSError:
+        return False
 
 
 def _testcase_from_run(
@@ -585,7 +635,14 @@ def _testcase_from_run(
     report_base_url: str | None,
 ) -> JUnitTestCase:
     manifest = run.manifest
-    trial_name = (manifest.get("trial") or {}).get("name")
+    manifest_trial_name = (manifest.get("trial") or {}).get("name")
+    if planned is not None:
+        # Match invalid/missing planned testcase labels when variant is omitted.
+        trial_name = planned.trial or (
+            planned.scenario if planned.scenario else manifest_trial_name
+        )
+    else:
+        trial_name = manifest_trial_name
     scenario = (planned.scenario if planned and planned.scenario else None) or _scenario_id(
         manifest
     )
@@ -735,18 +792,28 @@ def _testcase_from_run(
 def _testcase_for_invalid_folder(
     folder: Path, error: Exception, *, planned: PlannedTrial | None = None
 ) -> JUnitTestCase:
-    label = _folder_label(folder)
-    if not folder.exists() and not folder.is_symlink():
+    label = folder.name or str(folder) if folder.is_symlink() else _folder_label(folder)
+    if folder.is_symlink():
+        outcome_type = "invalid-evidence"
+        message = _one_line(f"Run folder must not be a symlink: {label}")
+        detail = message
+    elif not folder.exists():
         outcome_type = "missing-result"
         message = _one_line(f"Run folder does not exist: {label}")
         detail = message
     elif isinstance(error, RunVerificationError):
         outcome_type = "invalid-evidence"
         problems = [_one_line(problem, max_chars=240) for problem in error.problems[:MAX_REASONS]]
+        fallback = f"Run folder failed verification: {label}"
         message = _one_line(
-            f"Run folder failed verification: {problems[0]}" if problems else str(error)
+            f"Run folder failed verification: {problems[0]}" if problems else fallback
         )
-        detail = _sanitize_text("\n".join(problems) or str(error))
+        detail = _sanitize_text("\n".join(problems) or fallback)
+    elif isinstance(error, OSError):
+        outcome_type = "invalid-evidence"
+        reason = _one_line(error.strerror or type(error).__name__, max_chars=200)
+        message = _one_line(f"Cannot read run folder {label}: {reason}")
+        detail = message
     else:
         outcome_type = "invalid-evidence"
         message = _one_line(f"Cannot read run folder {label}: {error}")
@@ -781,7 +848,7 @@ def _testcase_for_invalid_folder(
         _add_prop(props, "execution_mode", planned.execution_mode)
         _add_prop(props, "variant", planned.variant)
         _add_prop(props, "replicate", planned.replicate)
-        _add_prop(props, "report_url", planned.report_url)
+        _add_prop(props, "report_url", planned.report_url, max_chars=MAX_URL_CHARS)
     return JUnitTestCase(
         classname=classname,
         name=name,
@@ -813,7 +880,7 @@ def _testcase_for_missing_planned(planned: PlannedTrial) -> JUnitTestCase:
     _add_prop(props, "execution_mode", planned.execution_mode)
     _add_prop(props, "variant", planned.variant)
     _add_prop(props, "replicate", planned.replicate)
-    _add_prop(props, "report_url", planned.report_url)
+    _add_prop(props, "report_url", planned.report_url, max_chars=MAX_URL_CHARS)
     message = "Planned trial did not produce a result."
     return JUnitTestCase(
         classname=classname,
@@ -828,6 +895,30 @@ def _testcase_for_missing_planned(planned: PlannedTrial) -> JUnitTestCase:
     )
 
 
+def _check_planned_compatible(run: Run, planned: PlannedTrial) -> None:
+    manifest = run.manifest
+    scenario = _scenario_id(manifest)
+    robot = _robot_name(manifest)
+    simulator = _simulator_name(manifest)
+    conflicts: list[str] = []
+    if planned.scenario is not None and scenario is not None and planned.scenario != scenario:
+        conflicts.append(f"scenario {planned.scenario!r} != manifest {scenario!r}")
+    if planned.robot is not None and robot is not None and planned.robot != robot:
+        conflicts.append(f"robot {planned.robot!r} != manifest {robot!r}")
+    if planned.simulator is not None and simulator is not None and planned.simulator != simulator:
+        conflicts.append(f"simulator {planned.simulator!r} != manifest {simulator!r}")
+    if planned.execution_mode == "hardware" and simulator is not None:
+        conflicts.append(
+            f"execution_mode 'hardware' conflicts with manifest simulator {simulator!r}"
+        )
+    if conflicts:
+        raise ValueError(
+            f"Run {run.id} conflicts with matched planned trial metadata: "
+            + "; ".join(conflicts)
+            + "."
+        )
+
+
 def _match_planned_trial(
     run: Run,
     remaining: list[PlannedTrial],
@@ -840,8 +931,15 @@ def _match_planned_trial(
 
     # 1. Exact run_id match.
     by_id = [idx for idx, item in enumerate(remaining) if item.run_id == run.id]
-    if by_id:
-        return remaining.pop(by_id[0])
+    if len(by_id) > 1:
+        raise ValueError(
+            f"Multiple planned trials declare run_id {run.id!r}. "
+            "Each planned trial must use a distinct 'run_id'."
+        )
+    if len(by_id) == 1:
+        matched = remaining.pop(by_id[0])
+        _check_planned_compatible(run, matched)
+        return matched
 
     # 2. Exact trial name match.
     by_trial = [
@@ -855,7 +953,9 @@ def _match_planned_trial(
             "Add distinct 'run_id' values to planned entries to disambiguate them."
         )
     if len(by_trial) == 1:
-        return remaining.pop(by_trial[0])
+        matched = remaining.pop(by_trial[0])
+        _check_planned_compatible(run, matched)
+        return matched
 
     # 3. Structural identity match on specified scenario/robot/simulator fields.
     by_fields = []
@@ -957,10 +1057,11 @@ def export_junit(
     """Export verified run folders from one execution as a JUnit XML report.
 
     Each folder in ``run_folders`` is verified with :func:`livingproof_results.verify_run`
-    without reading ``index.json`` or modifying saved evidence. Invalid or missing run
-    folders, recorded ``stop-record`` execution errors, and planned trials without a
-    matching run folder are emitted as ``<error>`` testcases. Duplicate run IDs and
-    colliding ``(classname, name)`` correlation keys raise :class:`ValueError`.
+    without reading ``index.json`` or modifying saved evidence. Symlinked, invalid, or
+    missing run folders, recorded ``stop-record`` execution errors, and planned trials
+    without a matching run folder are emitted as ``<error>`` testcases. Duplicate run IDs
+    (in inputs or planned trials), conflicting planned metadata, and colliding
+    ``(classname, name)`` correlation keys raise :class:`ValueError`.
     """
     if not isinstance(suite_name, str) or not suite_name.strip():
         raise ValueError("suite_name must be a non-empty string.")
@@ -968,12 +1069,18 @@ def export_junit(
         report_base_url = _validate_http_url(report_base_url, field_name="report_base_url")
 
     remaining_planned: list[PlannedTrial] = []
+    seen_planned_ids: set[str] = set()
     if planned is not None:
         for item in planned:
-            if isinstance(item, PlannedTrial):
-                remaining_planned.append(item)
-            else:
-                remaining_planned.append(PlannedTrial.from_mapping(item))
+            entry = item if isinstance(item, PlannedTrial) else PlannedTrial.from_mapping(item)
+            if entry.run_id is not None:
+                if entry.run_id in seen_planned_ids:
+                    raise ValueError(
+                        f"Multiple planned trials declare run_id {entry.run_id!r}. "
+                        "Each planned trial must use a distinct 'run_id'."
+                    )
+                seen_planned_ids.add(entry.run_id)
+            remaining_planned.append(entry)
 
     folders = [Path(folder) for folder in run_folders]
     if not folders and not remaining_planned:
@@ -982,23 +1089,24 @@ def export_junit(
             "Example: livingproof-results junit --run path/to/run --out artifacts/scenarios.xml"
         )
 
-    testcases: list[JUnitTestCase] = []
+    # First pass: verify non-symlink folders and match valid runs before matching invalid folders.
+    parsed_entries: list[tuple[str, Any]] = []
     seen_run_ids: set[str] = set()
     for folder in folders:
+        if folder.is_symlink():
+            parsed_entries.append(
+                ("invalid", (folder, ValueError("Run folder must not be a symlink.")))
+            )
+            continue
         if _is_store_root(folder):
             raise ValueError(
-                f"{folder} looks like a results store containing index.json and runs/. "
+                f"{folder} looks like a results store containing runs/. "
                 "Pass individual run folders with --run or the runs/ directory with --runs-dir."
             )
         try:
             run = verify_run(folder)
         except (RunVerificationError, OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
-            matched_invalid = None
-            for idx, item in enumerate(remaining_planned):
-                if item.run_id is not None and item.run_id == folder.name:
-                    matched_invalid = remaining_planned.pop(idx)
-                    break
-            testcases.append(_testcase_for_invalid_folder(folder, exc, planned=matched_invalid))
+            parsed_entries.append(("invalid", (folder, exc)))
             continue
         if run.id in seen_run_ids:
             raise ValueError(
@@ -1006,8 +1114,29 @@ def export_junit(
                 "Pass each run folder from this execution only once."
             )
         seen_run_ids.add(run.id)
-        matched = _match_planned_trial(run, remaining_planned)
-        testcases.append(_testcase_from_run(run, planned=matched, report_base_url=report_base_url))
+        parsed_entries.append(("valid", run))
+
+    matched_valid: dict[str, PlannedTrial | None] = {}
+    for kind, payload in parsed_entries:
+        if kind == "valid":
+            matched_valid[payload.id] = _match_planned_trial(payload, remaining_planned)
+
+    testcases: list[JUnitTestCase] = []
+    for kind, payload in parsed_entries:
+        if kind == "valid":
+            testcases.append(
+                _testcase_from_run(
+                    payload, planned=matched_valid[payload.id], report_base_url=report_base_url
+                )
+            )
+        else:
+            folder, exc = payload
+            matched_invalid = None
+            for idx, item in enumerate(remaining_planned):
+                if item.run_id is not None and item.run_id == folder.name:
+                    matched_invalid = remaining_planned.pop(idx)
+                    break
+            testcases.append(_testcase_for_invalid_folder(folder, exc, planned=matched_invalid))
 
     for missing in remaining_planned:
         testcases.append(_testcase_for_missing_planned(missing))

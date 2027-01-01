@@ -8,13 +8,16 @@ import json
 import shutil
 from pathlib import Path
 
-from livingproof_results import GOLDEN_RUN_ID, RunWriter, copy_golden
+from livingproof_results import GOLDEN_RUN_ID, ROLE_EVALUATOR_RESULT, RunWriter, copy_golden
 
 
 def build_demo_matrix(root: Path) -> dict[str, str]:
     """Create demo PASS, FAIL, and missing-planned-trial inputs under ``root``."""
     root.mkdir(parents=True, exist_ok=True)
-    golden_store = copy_golden(root / "golden")
+    golden_dir = root / "golden"
+    if golden_dir.exists():
+        shutil.rmtree(golden_dir)
+    golden_store = copy_golden(golden_dir)
     pass_run = golden_store / "runs" / GOLDEN_RUN_ID
 
     fail_run = root / "runs" / "demo-fail"
@@ -36,7 +39,7 @@ def build_demo_matrix(root: Path) -> dict[str, str]:
     )
     writer.add_file(
         eval_file,
-        "evaluator-result",
+        ROLE_EVALUATOR_RESULT,
         title="Demo evaluator result",
         description="Synthetic demo JSON result used to demonstrate JUnit failure rendering.",
         producer="demo-evaluator",

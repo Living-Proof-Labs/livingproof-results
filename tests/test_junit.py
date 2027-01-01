@@ -787,3 +787,206 @@ def test_does_not_regrade_when_advisory_evaluator_disagrees(tmp_path: Path):
     report = export_junit([folder])
     assert report.passed == 1
     assert report.failures == 0
+
+
+def test_symlinked_run_folder_and_runs_dir_are_rejected(tmp_path: Path):
+    real = _write_run(
+        tmp_path / "real-run",
+        run_id="0193a8f0-0000-7000-8000-000000000090",
+        trial="walk-hallway",
+        verdict="PASS",
+    )
+    runs_dir = tmp_path / "runs"
+    runs_dir.mkdir()
+    link = runs_dir / "linked-run"
+    os.symlink(real, link)
+
+    report = export_junit(collect_run_folders(runs_dir))
+    assert report.tests == 1
+    assert report.passed == 0
+    assert report.errors == 1
+    assert report.testcases[0].outcome_type == "invalid-evidence"
+    assert "symlink" in report.testcases[0].message.lower()
+
+    runs_link = tmp_path / "runs-link"
+    os.symlink(runs_dir, runs_link)
+    with pytest.raises(ValueError, match="symlink"):
+        collect_run_folders(runs_link)
+
+
+def test_planned_identity_matches_across_valid_invalid_and_missing_without_variant(tmp_path: Path):
+    run_id = "0193a8f0-0000-7000-8000-000000000091"
+    planned_omitted_trial = PlannedTrial(
+        run_id=run_id,
+        scenario="walk-hallway",
+        robot="g1",
+        execution_mode="hardware",
+    )
+    valid = _write_run(
+        tmp_path / "valid" / run_id,
+        run_id=run_id,
+        trial="walk-hallway-baseline-g1",
+        verdict="PASS",
+        scenario={"id": "walk-hallway", "version": "1.0.0", "sha256": "a" * 64},
+        robot={"name": "g1"},
+    )
+    invalid = tmp_path / "invalid" / run_id
+    invalid.mkdir(parents=True)
+    (invalid / "run.json").write_text("{broken", encoding="utf-8")
+
+    r_valid = export_junit([valid], planned=[planned_omitted_trial])
+    r_invalid = export_junit([invalid], planned=[planned_omitted_trial])
+    r_missing = export_junit([], planned=[planned_omitted_trial])
+
+    assert r_valid.testcases[0].identity == r_invalid.testcases[0].identity
+    assert r_valid.testcases[0].identity == r_missing.testcases[0].identity
+
+    planned_named_trial = PlannedTrial(
+        run_id=run_id,
+        trial="custom-trial-label",
+        scenario="walk-hallway",
+        robot="g1",
+        execution_mode="hardware",
+    )
+    assert (
+        export_junit([valid], planned=[planned_named_trial]).testcases[0].identity
+        == export_junit([invalid], planned=[planned_named_trial]).testcases[0].identity
+        == export_junit([], planned=[planned_named_trial]).testcases[0].identity
+    )
+
+
+def test_invalid_folder_does_not_steal_planned_entry_and_rejects_duplicate_or_conflicting_planned(
+    tmp_path: Path,
+):
+    run_id = "0193a8f0-0000-7000-8000-000000000092"
+    corrupt = tmp_path / "a" / run_id
+    corrupt.mkdir(parents=True)
+    (corrupt / "run.json").write_text("{}", encoding="utf-8")
+    valid = _write_run(
+        tmp_path / "b" / run_id,
+        run_id=run_id,
+        trial="walk-hallway",
+        verdict="PASS",
+        scenario={"id": "walk-hallway", "version": "1.0.0", "sha256": "a" * 64},
+        robot={"name": "g1"},
+        simulator={"name": "mujoco"},
+    )
+    planned = PlannedTrial(
+        run_id=run_id,
+        scenario="walk-hallway",
+        robot="g1",
+        simulator="mujoco",
+        variant="smoke",
+        replicate=1,
+    )
+    report = export_junit([corrupt, valid], planned=[planned])
+    assert report.passed == 1
+    assert report.errors == 1
+    valid_case = next(c for c in report.testcases if c.outcome == "passed")
+    assert "variant=smoke" in valid_case.name
+
+    with pytest.raises(ValueError, match="Multiple planned trials declare run_id"):
+        export_junit(
+            [valid],
+            planned=[
+                PlannedTrial(run_id=run_id, scenario="walk-hallway", replicate=1),
+                PlannedTrial(run_id=run_id, scenario="walk-hallway", replicate=2),
+            ],
+        )
+
+    with pytest.raises(ValueError, match="conflicts with matched planned trial metadata"):
+        export_junit(
+            [valid],
+            planned=[
+                PlannedTrial(
+                    run_id=run_id,
+                    scenario="walk-hallway",
+                    robot="g1",
+                    execution_mode="hardware",
+                )
+            ],
+        )
+
+
+def test_unrevised_inconclusive_filters_pass_reasons_and_revised_stop_keeps_error(tmp_path: Path):
+    inc = _write_run(
+        tmp_path / "inc",
+        run_id="0193a8f0-0000-7000-8000-000000000093",
+        trial="inc-trial",
+        verdict="INCONCLUSIVE",
+        evaluators=[
+            {
+                "evaluator_id": "eval-pass",
+                "title": "Pass Eval",
+                "version": "1.0.0",
+                "verdict": "PASS",
+                "participation": "grading",
+                "reasons": ["Should not appear as inconclusive reason."],
+            },
+            {
+                "evaluator_id": "eval-inc",
+                "title": "Inc Eval",
+                "version": "1.0.0",
+                "verdict": "INCONCLUSIVE",
+                "participation": "grading",
+                "reasons": ["Sensor dropped out."],
+            },
+        ],
+    )
+    stop_rev = _write_run(
+        tmp_path / "stop-rev",
+        run_id="0193a8f0-0000-7000-8000-000000000094",
+        trial="stop-rev-trial",
+        verdict="INCONCLUSIVE",
+        stop_record={"outcome": "execution-error", "error": "Process exited."},
+    )
+    _set_revision(stop_rev, revision=2, verdict="PASS", automated_verdict="INCONCLUSIVE")
+
+    report = export_junit([inc, stop_rev])
+    inc_case = next(c for c in report.testcases if c.name == "inc-trial")
+    assert inc_case.outcome == "skipped"
+    assert "Sensor dropped out." in inc_case.message
+    assert "Should not appear" not in inc_case.detail
+
+    stop_case = next(c for c in report.testcases if c.name == "stop-rev-trial")
+    assert stop_case.outcome == "error"
+    assert stop_case.outcome_type == "execution-error"
+    assert "revised run verdict: PASS at revision 2" in stop_case.detail
+
+
+def test_whitespace_trial_osc_stripping_long_urls_query_and_store_without_index(tmp_path: Path):
+    ws_run = _write_run(
+        tmp_path / "ws",
+        run_id="0193a8f0-0000-7000-8000-000000000095",
+        trial="   ",
+        verdict="FAIL",
+        evaluators=[
+            {
+                "evaluator_id": "eval-a",
+                "title": "Eval A",
+                "version": "1.0.0",
+                "verdict": "FAIL",
+                "reasons": ["\x1b]0;secret-title\x07Visible failure"],
+            }
+        ],
+    )
+    long_base = "https://reports.example.com/" + ("segment/" * 40) + "?view=latest#old"
+    report = export_junit([ws_run], report_base_url=long_base)
+    tc = report.testcases[0]
+    assert tc.name == "unknown"
+    assert "secret-title" not in tc.message
+    assert "Visible failure" in tc.message
+    report_url = dict(tc.properties)["report_url"]
+    assert "…" not in report_url
+    assert "?view=latest#run=0193a8f0-0000-7000-8000-000000000095" in report_url
+    assert "#old" not in report_url
+
+    with pytest.raises(ValueError, match="embedded credentials"):
+        export_junit([ws_run], report_base_url="https://user:pass@reports.example.com")
+
+    store_dir = copy_golden(tmp_path / "store-no-index")
+    (store_dir / "index.json").unlink()
+    with pytest.raises(ValueError, match="results store"):
+        export_junit([store_dir])
+    with pytest.raises(ValueError, match="results store root"):
+        collect_run_folders(store_dir)
