@@ -22,6 +22,16 @@ from livingproof_results.conformance import (
     run_ids,
 )
 from livingproof_results.history import VerifiedLegacyRunError, verify_history_run
+from livingproof_results.junit import (
+    DEFAULT_SUITE_NAME,
+    JUnitReport,
+    JUnitTestCase,
+    PlannedTrial,
+    collect_run_folders,
+    export_junit,
+    load_planned_trials,
+    write_junit,
+)
 from livingproof_results.run import (
     ROLE_EVALUATOR_OUTPUT,
     ROLE_EVALUATOR_RESULT,
@@ -70,6 +80,7 @@ from livingproof_results.store import (
 __all__ = [
     "BAD_FIXTURES",
     "DEFAULT_PAGE_LIMIT",
+    "DEFAULT_SUITE_NAME",
     "GOLDEN_RUN_ID",
     "MAX_PAGE_LIMIT",
     "ROLES",
@@ -88,7 +99,10 @@ __all__ = [
     "ConformanceError",
     "CorruptRunWarning",
     "IndexDescriptorError",
+    "JUnitReport",
+    "JUnitTestCase",
     "Page",
+    "PlannedTrial",
     "Run",
     "RunSnapshot",
     "RunVerificationError",
@@ -99,15 +113,18 @@ __all__ = [
     "__version__",
     "assert_conforms",
     "check_conformance",
+    "collect_run_folders",
     "conformance_problems",
     "copy_golden",
     "derived_index",
+    "export_junit",
     "golden_run",
     "index_schema_errors",
     "index_schema_text",
     "is_results_folder",
     "list_runs",
     "load_index_schema",
+    "load_planned_trials",
     "load_run",
     "load_schema",
     "make_bad_fixture",
@@ -120,4 +137,5 @@ __all__ = [
     "select_latest_snapshot",
     "verify_history_run",
     "verify_run",
+    "write_junit",
 ]

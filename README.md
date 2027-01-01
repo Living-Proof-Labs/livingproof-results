@@ -118,6 +118,31 @@ manifest reused the same format label, so the label alone is not sufficient.
 This diagnostic does not migrate or save any files; `verify_run` and the store
 APIs continue to require the current schema.
 
+### Exporting scenario results as JUnit XML
+
+`export_junit`, `write_junit`, and `livingproof-results junit` turn verified run
+folders from the current execution into a platform-neutral JUnit XML report for
+standard CI test views (never reading the rolling `index.json` History index,
+regrading runs, or modifying saved evidence):
+
+```console
+livingproof-results junit --run path/to/run --out artifacts/scenarios.xml
+```
+
+Pass `--run` repeatedly, `--runs-dir path/to/runs` (scans immediate child
+folders only), `--planned planned.json` (JSON array of expected trials so
+missing results become infrastructure `<error>` testcases), `--suite-name`,
+`--report-base-url`, and `--json`. Each testcase uses a stable
+`(classname, name)` correlation key built from scenario, robot, simulator,
+execution mode (`hardware` or `simulation`), variant, and replicate, excluding
+run UUIDs, versions, hashes, and execution details (which go into bounded
+`<properties>` and `<system-out>`). Automated `PASS` maps to success, `FAIL`
+to `<failure>`, `UNSUPPORTED`, evidence-valid `INCONCLUSIVE`, and `NONE` to
+`<skipped>`, and `stop-record` execution errors, invalid/missing run folders,
+and missing planned trials to `<error>`. When a later revision sets
+`automated_verdict`, the exporter keeps that original automated outcome while
+recording the revised `verdict` and `revision` in metadata.
+
 ## Relationships
 
 [Living Proof](https://github.com/Living-Proof-Labs/livingproof) coordinates writes. [Reporter](https://github.com/Living-Proof-Labs/livingproof-reporter) reads results. [GitHub Actions storage](https://github.com/Living-Proof-Labs/livingproof-results-github-actions) is the shipped store adapter on PyPI: it provides `stage`, `list` and `load`, and its `action.yml` runs `stage` followed by `actions/upload-artifact` to store whole run folders using `save_run` and `load_run`.
