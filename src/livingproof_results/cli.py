@@ -8,7 +8,7 @@ from typing import Any
 
 import click
 
-from livingproof_results import __version__, conformance, store
+from livingproof_results import __version__, conformance, junit, store
 from livingproof_results.run import (
     RunVerificationError,
     schema_text,
@@ -329,3 +329,84 @@ def index_show_command(store_dir: Path, limit: int, offset: int, rebuild: bool) 
     except _ERRORS as exc:
         raise _fail(exc) from exc
     click.echo(json.dumps(page.to_dict(), indent=2))
+
+
+@results.command("junit")
+@click.option(
+    "--run",
+    "run_folders",
+    multiple=True,
+    type=click.Path(path_type=Path),
+    help="Verified run folder from this execution (repeatable). Never reads index.json.",
+)
+@click.option(
+    "--runs-dir",
+    "runs_dir",
+    type=click.Path(path_type=Path, file_okay=False),
+    default=None,
+    help="Directory holding run folders from this execution (scans immediate child folders only).",
+)
+@click.option(
+    "--planned",
+    "planned_path",
+    type=click.Path(path_type=Path, dir_okay=False, exists=True),
+    default=None,
+    help="JSON file listing planned trials so missing results appear as infrastructure errors.",
+)
+@click.option(
+    "--out",
+    "output_path",
+    type=click.Path(path_type=Path, dir_okay=False),
+    required=True,
+    help="Where to write the JUnit XML report.",
+)
+@click.option(
+    "--suite-name",
+    default=junit.DEFAULT_SUITE_NAME,
+    show_default=True,
+    help="Name of the <testsuite> element in the JUnit XML output.",
+)
+@click.option(
+    "--report-base-url",
+    default=None,
+    help="Optional http(s) customer report base URL used to build per-run #run=<id> links.",
+)
+@click.option("--json", "as_json", is_flag=True, help="Output summary counts as JSON.")
+def junit_command(
+    run_folders: tuple[Path, ...],
+    runs_dir: Path | None,
+    planned_path: Path | None,
+    output_path: Path,
+    suite_name: str,
+    report_base_url: str | None,
+    as_json: bool,
+) -> None:
+    """Export verified run folders from this execution as JUnit XML.
+
+    Reads each run folder directly (never the rolling index.json History index), keeps
+    original automated verdicts on revised runs, and records invalid/missing folders,
+    stop-record execution errors, and missing planned trials as infrastructure errors.
+    """
+    if not run_folders and runs_dir is None and planned_path is None:
+        raise click.UsageError(
+            "Provide at least one of --run, --runs-dir, or --planned. "
+            "Example: livingproof-results junit --run path/to/run --out artifacts/scenarios.xml"
+        )
+    try:
+        folders: list[Path] = list(run_folders)
+        if runs_dir is not None:
+            folders.extend(junit.collect_run_folders(runs_dir))
+        planned_trials = junit.load_planned_trials(planned_path) if planned_path else None
+        report = junit.write_junit(
+            output_path,
+            folders,
+            planned=planned_trials,
+            suite_name=suite_name,
+            report_base_url=report_base_url,
+        )
+    except _ERRORS as exc:
+        raise _fail(exc) from exc
+    if as_json:
+        click.echo(json.dumps(report.summary_dict(output=output_path), indent=2))
+    else:
+        click.echo(str(output_path))

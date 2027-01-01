@@ -126,6 +126,71 @@ jobs:
       candidate-artifact: ${{ needs.package-candidate.outputs.artifact-name }}
       summary-label: Results candidate
       artifact-prefix: results-candidate
+  scenario-junit-demo:
+    name: Scenario JUnit demo (not required)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      checks: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          fetch-tags: true
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
+      - uses: go-task/setup-task@a00fbb05ce67b35648be3c78cbc9fd85354c757e # v2.2.0
+        with:
+          version: '3.54.0'
+      - name: Build synthetic demo runs and export scenario JUnit XML
+        id: export
+        run: |
+          task setup
+          mkdir -p artifacts/scenario-junit-demo
+          uv run --locked --no-sync --no-python-downloads python tools/demo_scenario_junit.py --out-dir artifacts/scenario-junit-demo/input > artifacts/scenario-junit-demo/paths.json
+          PASS_RUN="$(jq -r '.pass_run' artifacts/scenario-junit-demo/paths.json)"
+          FAIL_RUN="$(jq -r '.fail_run' artifacts/scenario-junit-demo/paths.json)"
+          PLANNED="$(jq -r '.planned' artifacts/scenario-junit-demo/paths.json)"
+          uv run --locked --no-sync --no-python-downloads livingproof-results junit \
+            --run "$PASS_RUN" \
+            --run "$FAIL_RUN" \
+            --planned "$PLANNED" \
+            --suite-name "livingproof-scenario-junit-demo" \
+            --out artifacts/scenarios-demo.xml \
+            --json > artifacts/scenario-junit-demo/summary.json
+          cat artifacts/scenario-junit-demo/summary.json
+      - name: Publish scenario JUnit demo results
+        id: scenario_report
+        if: ${{ !cancelled() && hashFiles('artifacts/scenarios-demo.xml') != '' }}
+        uses: dorny/test-reporter@14de1c42f731ff496d1e7aab59552145f4d84f13 # v3.3.3
+        with:
+          name: Scenario JUnit demo (fixture data)
+          path: artifacts/scenarios-demo.xml
+          reporter: java-junit
+          fail-on-error: false
+          fail-on-empty: true
+      - name: Retain the scenario JUnit demo report
+        if: ${{ !cancelled() && hashFiles('artifacts/scenarios-demo.xml') != '' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: scenario-junit-demo-${{ github.event.pull_request.head.sha || github.sha }}
+          path: artifacts/scenarios-demo.xml
+          retention-days: 14
+          if-no-files-found: error
+      - name: Summarize scenario JUnit demo
+        if: ${{ !cancelled() && hashFiles('artifacts/scenario-junit-demo/summary.json') != '' }}
+        run: |
+          {
+            echo "### Scenario JUnit demo (synthetic fixture data, non-blocking)"
+            echo "Passed: $(jq -r '.passed' artifacts/scenario-junit-demo/summary.json)"
+            echo "Failures: $(jq -r '.failures' artifacts/scenario-junit-demo/summary.json)"
+            echo "Errors (infrastructure): $(jq -r '.errors' artifacts/scenario-junit-demo/summary.json)"
+            echo "Skipped: $(jq -r '.skipped' artifacts/scenario-junit-demo/summary.json)"
+            echo "Duration: $(jq -r '.time_s' artifacts/scenario-junit-demo/summary.json)s"
+            echo "Check: ${{ steps.scenario_report.outputs.url }}"
+            echo "Synthetic demo includes 1 golden PASS, 1 synthetic FAIL, and 1 missing planned trial (infrastructure error)."
+          } >> "$GITHUB_STEP_SUMMARY"
   verification-gate:
     name: Repository verification gate
     if: always()
