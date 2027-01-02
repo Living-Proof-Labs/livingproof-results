@@ -68,7 +68,7 @@ jobs:
     if: github.event_name == 'pull_request' && github.base_ref == 'main'
     permissions:
       contents: read
-    uses: Living-Proof-Labs/release-action/.github/workflows/semantic-release-candidate.yml@v1.5.37
+    uses: Living-Proof-Labs/release-action/.github/workflows/semantic-release-candidate.yml@v1.5.38
   package-candidate:
     needs: release-candidate
     # Main already packages the exact tag in Release; do not build a second archive there.
@@ -98,7 +98,7 @@ jobs:
       - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
       - name: Build candidate wheel, source archive, and checksums
         id: package
-        uses: Living-Proof-Labs/pypi-action/.github/actions/package-python@03ce7c8a170378e63349455348db39a8e965b07d # v1.4.15
+        uses: Living-Proof-Labs/pypi-action/.github/actions/package-python@3e95de7fbab6f23e5659438278026e3ec9c70978 # v1.4.16
         with:
           version: ${{ needs.release-candidate.outputs.pep440-version }}
           out-dir: dist
@@ -115,7 +115,7 @@ jobs:
     name: system-test (not required)
     needs: [package-candidate]
     if: ${{ !cancelled() && needs.package-candidate.result == 'success' }}
-    uses: Living-Proof-Labs/livingproof/.github/workflows/system-test.yml@9d497fffe6d0947873bfd20b4cfe8200e7b862d4 # v17.9.39
+    uses: Living-Proof-Labs/livingproof/.github/workflows/system-test.yml@faa08c6a5d48c046cb4208640484391a954dddfb # v17.9.41
     permissions:
       contents: read
       actions: read
@@ -205,7 +205,7 @@ jobs:
     timeout-minutes: 10
     permissions: {}
     steps:
-      - uses: Living-Proof-Labs/release-action/.github/actions/verification-gate@v1.5.37
+      - uses: Living-Proof-Labs/release-action/.github/actions/verification-gate@v1.5.38
         with:
           needs: ${{ toJSON(needs) }}
           required-jobs: verify, manual, release-candidate, package-candidate
